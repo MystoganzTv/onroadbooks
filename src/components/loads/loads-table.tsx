@@ -97,12 +97,12 @@ type SortKey =
   | "rating";
 
 /**
- * Detailed-table widths, Excel-style (see sheet-columns.tsx): drag a
- * column's right border to change only that column; the table is as wide as
- * its columns and scrolls sideways when it is wider than the card.
+ * Detailed-table widths (see sheet-columns.tsx): drag a column's right
+ * border to set its width. The table always fills the card; these widths are
+ * the minimum, and below them it scrolls sideways.
  */
 const DETAILED_COLUMNS: SheetColumn[] = [
-  // Defaults add up to ~980px so the table fits a laptop card untouched.
+  // Defaults add up to ~1,080px so the table fits a laptop card untouched.
   { key: "date", width: 200, minWidth: 120 },
   { key: "broker", width: 96, minWidth: 48 },
   { key: "loadedMiles", width: 64, minWidth: 40 },
@@ -468,10 +468,11 @@ export function LoadsTable({
       ) : (
         <TableWrapper>
           <Table
-            // Exactly as wide as its columns, like a sheet: wider than the
-            // card scrolls sideways, narrower simply ends.
+            // Fills the card: on a wide screen the spare width is shared
+            // across the columns in proportion to their set widths. The set
+            // widths are the floor, so a narrower card scrolls sideways.
             className="table-fixed [&_td]:overflow-hidden [&_td]:text-ellipsis"
-            style={{ width: resize.totalWidth(visibleColumns.map((column) => column.key)) }}
+            style={{ width: "100%", minWidth: resize.totalWidth(visibleColumns.map((column) => column.key)) }}
           >
             <colgroup>
               {visibleColumns.map((column) => (
