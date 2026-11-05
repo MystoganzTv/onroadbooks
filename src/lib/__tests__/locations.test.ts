@@ -1,32 +1,19 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { reviewLocation, searchLocations } from "../locations";
+import { isKnownRegion, searchLocations } from "../locations";
 
-describe("load location verification", () => {
-  it("accepts the correct Baltimore and Austell state pairs", async () => {
-    const [baltimore, austell] = await Promise.all([
-      reviewLocation("Baltimore", "MD"),
-      reviewLocation("Austell", "GA"),
-    ]);
-
-    assert.equal(baltimore.valid, true);
-    assert.equal(austell.valid, true);
+describe("load locations", () => {
+  it("accepts every real state code, including DC, whatever the city", async () => {
+    for (const code of ["DC", "PA", "NY", "GA", "ON", "pa", " va "]) {
+      assert.equal(await isKnownRegion(code), true, code);
+    }
   });
 
-  it("suggests the known states when a city is paired incorrectly", async () => {
-    const [baltimore, austell] = await Promise.all([
-      reviewLocation("Baltimore", "FL"),
-      reviewLocation("Austell", "VA"),
-    ]);
-
-    assert.equal(baltimore.valid, false);
-    assert.deepEqual(
-      [...new Set(baltimore.alternatives.map((location) => location.state))].sort(),
-      ["MD", "OH"],
-    );
-    assert.equal(austell.valid, false);
-    assert.deepEqual(austell.alternatives.map((location) => location.state), ["GA"]);
+  it("rejects a made-up state code", async () => {
+    for (const code of ["ZZ", "XX", ""]) {
+      assert.equal(await isKnownRegion(code), false, code);
+    }
   });
 
   it("returns distinct suggestions for repeated city names", async () => {
@@ -39,15 +26,8 @@ describe("load location verification", () => {
     assert.deepEqual(states, ["MD", "OH"]);
   });
 
-  it("allows the UI to distinguish an unknown city from an invalid state code", async () => {
-    const [unknownCity, invalidState] = await Promise.all([
-      reviewLocation("OnRoad Test Yard", "MD"),
-      reviewLocation("Baltimore", "ZZ"),
-    ]);
-
-    assert.equal(unknownCity.valid, false);
-    assert.equal(unknownCity.stateValid, true);
-    assert.deepEqual(unknownCity.alternatives, []);
-    assert.equal(invalidState.stateValid, false);
+  it("suggests the DC entry when typing Washington with DC", async () => {
+    const results = await searchLocations("Washington", "DC");
+    assert.ok(results.some((location) => location.state === "DC"));
   });
 });

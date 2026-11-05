@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getSession } from "@/lib/auth";
-import { reviewLocation, searchLocations } from "@/lib/locations";
+import { searchLocations } from "@/lib/locations";
 
 export const runtime = "nodejs";
 
@@ -17,16 +17,13 @@ export async function GET(request: Request) {
   const limit = Number.isFinite(requestedLimit) ? requestedLimit : 8;
 
   if (query.length < 2) {
-    return NextResponse.json({ results: [], review: null });
+    return NextResponse.json({ results: [] });
   }
 
-  const [results, review] = await Promise.all([
-    searchLocations(query, state, limit),
-    state.length === 2 ? reviewLocation(query, state) : Promise.resolve(null),
-  ]);
+  const results = await searchLocations(query, state, limit);
 
   return NextResponse.json(
-    { results, review },
+    { results },
     { headers: { "Cache-Control": "private, max-age=86400" } },
   );
 }

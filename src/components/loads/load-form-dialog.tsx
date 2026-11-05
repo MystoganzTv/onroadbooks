@@ -456,18 +456,7 @@ export function LoadFormDialog({
   const [values, setValues] = React.useState<FormState>(initial);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [attachments, setAttachments] = React.useState<PendingUpload[]>([]);
-  const [locationOverrides, setLocationOverrides] = React.useState({
-    origin: false,
-    destination: false,
-  });
   const [pending, startTransition] = React.useTransition();
-
-  const setOriginLocationOverride = React.useCallback((value: boolean) => {
-    setLocationOverrides((current) => ({ ...current, origin: value }));
-  }, []);
-  const setDestinationLocationOverride = React.useCallback((value: boolean) => {
-    setLocationOverrides((current) => ({ ...current, destination: value }));
-  }, []);
 
   React.useEffect(() => {
     initialAttachmentsRef.current = initialAttachments;
@@ -479,7 +468,6 @@ export function LoadFormDialog({
       setValues(JSON.parse(initialKey) as FormState);
       setErrors({});
       setAttachments(initialAttachmentsRef.current ?? []);
-      setLocationOverrides({ origin: false, destination: false });
     }
   }, [open, initialKey]);
 
@@ -591,10 +579,6 @@ export function LoadFormDialog({
         nonTaxableMiles: Math.round(toNumber(row.nonTaxableMiles)),
       })),
       notes: values.notes || null,
-      // Deliberate escape hatch for a legitimate place missing from the local
-      // database. Server actions independently verify both pairs before they
-      // honour these acknowledgements.
-      locationOverrides,
     };
 
     const percentErrors: Record<string, string> = {};
@@ -848,10 +832,8 @@ export function LoadFormDialog({
                 cityError={errors.originCity}
                 stateError={errors.originState}
                 enabled={open}
-                manualConfirmed={locationOverrides.origin}
                 onCityChange={(value) => set("originCity", value)}
                 onStateChange={(value) => set("originState", value)}
-                onManualConfirmedChange={setOriginLocationOverride}
               />
               <LocationFields
                 id="load-destination"
@@ -861,10 +843,8 @@ export function LoadFormDialog({
                 cityError={errors.destinationCity}
                 stateError={errors.destinationState}
                 enabled={open}
-                manualConfirmed={locationOverrides.destination}
                 onCityChange={(value) => set("destinationCity", value)}
                 onStateChange={(value) => set("destinationState", value)}
-                onManualConfirmedChange={setDestinationLocationOverride}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">

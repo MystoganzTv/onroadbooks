@@ -17,12 +17,6 @@ export interface LocationSuggestion {
   country: SupportedCountry;
 }
 
-export interface LocationReview {
-  valid: boolean;
-  stateValid: boolean;
-  alternatives: LocationSuggestion[];
-}
-
 interface IndexedLocation extends LocationSuggestion {
   cityKey: string;
   labelKey: string;
@@ -122,7 +116,9 @@ export async function searchLocations(
       else if (location.cityKey.includes(queryKey)) rank = 3;
       else if (location.labelKey.startsWith(queryKey)) rank = 4;
       if (!Number.isFinite(rank)) return null;
-      if (stateKey && location.state === stateKey) rank -= 0.25;
+      // The typed state outranks an exact name elsewhere: "Washington" + DC
+      // must show "Washington D.C." before thirteen other Washingtons.
+      if (stateKey && location.state === stateKey) rank -= 1.5;
       return { location, rank };
     })
     .filter((match): match is { location: IndexedLocation; rank: number } => match !== null)
@@ -137,35 +133,16 @@ export async function searchLocations(
     .map(({ location }) => publicLocation(location));
 }
 
-export async function reviewLocation(city: string, state: string): Promise<LocationReview> {
-  const cityKey = searchKey(city);
-  const stateKey = state.trim().toUpperCase();
-  const { locations, stateCodes } = await getLocationIndex();
-  const exactCityMatches = locations.filter((location) => location.cityKey === cityKey);
-
-  return {
-    valid:
-      cityKey.length > 0 &&
-      stateCodes.has(stateKey) &&
-      exactCityMatches.some((location) => location.state === stateKey),
-    stateValid: stateCodes.has(stateKey),
-    alternatives: exactCityMatches.slice(0, MAX_RESULT_LIMIT).map(publicLocation),
-  };
+/**
+ * Only the state/province code is checked. The city is free text: the city
+ * list is incomplete (no "Washington, DC", no "New York, NY"), so judging the
+ * city against it rejected real places.
+ */
+export async function isKnownRegion(state: string): Promise<boolean> {
+  const { stateCodes } = await getLocationIndex();
+  return stateCodes.has(state.trim().toUpperCase());
 }
 
-export function locationReviewMessage(
-  city: string,
-  state: string,
-  review: LocationReview,
-): string | null {
-  if (review.valid) return null;
-  const entered = `${city.trim()}, ${state.trim().toUpperCase()}`;
-  if (!review.stateValid) {
-    return `${state.trim().toUpperCase() || "That code"} is not a US state or Canadian province.`;
-  }
-  const alternatives = [...new Set(review.alternatives.map((location) => location.state))];
-  if (alternatives.length > 0) {
-    return `${city.trim()} is listed in ${alternatives.join(" or ")}, not ${state.trim().toUpperCase()}.`;
-  }
-  return `We could not verify ${entered}.`;
+export function unknownRegionMessage(state: string): string {
+  return `${state.trim().toUpperCase() || "That code"} is not a US state or Canadian province.`;
 }
