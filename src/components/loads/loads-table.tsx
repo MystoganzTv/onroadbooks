@@ -98,8 +98,8 @@ type SortKey =
 
 /**
  * Detailed-table widths (see sheet-columns.tsx): drag a column's right
- * border to set its width. The table always fills the card; these widths are
- * the minimum, and below them it scrolls sideways.
+ * border to set its share. The table always takes the card's full width;
+ * on a card too narrow for the numbers it scrolls sideways.
  */
 const DETAILED_COLUMNS: SheetColumn[] = [
   // Defaults add up to ~1,080px so the table fits a laptop card untouched.
@@ -220,6 +220,10 @@ export function LoadsTable({
     storageKey: "onroadbooks:loads:columns:sheet:v1",
     columns: DETAILED_COLUMNS,
   });
+  const sheetWidth = resize.totalWidth(visibleColumns.map((column) => column.key)) || 1;
+  // Narrower than ~88% of the default widths, numbers start being cut; past
+  // that point the table scrolls instead. A laptop card (~1,000px) fits.
+  const sheetMinWidth = Math.round(visibleColumns.reduce((total, column) => total + column.width, 0) * 0.88);
   const [search, setSearch] = React.useState("");
   const [broker, setBroker] = React.useState("all");
   const [rating, setRating] = React.useState("all");
@@ -468,20 +472,22 @@ export function LoadsTable({
       ) : (
         <TableWrapper>
           <Table
-            // Fills the card: on a wide screen the spare width is shared
-            // across the columns in proportion to their set widths. The set
-            // widths are the floor, so a narrower card scrolls sideways.
+            // Always exactly the card's width: the set widths are shared out
+            // in proportion, wider or narrower. It scrolls sideways only on a
+            // card too narrow for the numbers (sheetMinWidth).
             className="table-fixed [&_td]:overflow-hidden [&_td]:text-ellipsis"
-            style={{ width: "100%", minWidth: resize.totalWidth(visibleColumns.map((column) => column.key)) }}
+            style={{ width: "100%", minWidth: sheetMinWidth }}
           >
             <colgroup>
+              {/* Percentages, not px: a fixed table can never be narrower
+                  than the sum of px column widths. */}
               {visibleColumns.map((column) => (
-                <col key={column.key} style={{ width: resize.widthOf(column.key) }} />
+                <col key={column.key} style={{ width: `${(resize.widthOf(column.key) / sheetWidth) * 100}%` }} />
               ))}
             </colgroup>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
-                {columns.filter((column) => shows(column.key)).map((column) => {
+                {columns.filter((column) => shows(column.key)).map((column, index, shown) => {
                   const active = sort.key === column.key;
                   const Icon = !active ? ArrowUpDown : sort.dir === "asc" ? ChevronUp : ChevronDown;
                   return (
@@ -502,7 +508,12 @@ export function LoadsTable({
                         <span className="truncate" title={column.label}>{column.label}</span>
                         {active ? <Icon className="size-3 shrink-0 opacity-60" /> : null}
                       </button>
-                      <SheetResizeHandle state={resize} columnKey={column.key} label={copy.resizeColumn} />
+                      <SheetResizeHandle
+                        state={resize}
+                        columnKey={column.key}
+                        label={copy.resizeColumn}
+                        last={index === shown.length - 1}
+                      />
                     </TableHead>
                   );
                 })}

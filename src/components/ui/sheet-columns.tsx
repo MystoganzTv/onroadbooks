@@ -11,8 +11,8 @@ import { cn } from "@/lib/utils";
  *     RIGHT edge of the column you are changing;
  *   - only that column changes -- the columns after it move along, nothing
  *     else shrinks or grows to compensate;
- *   - the widths are a floor: wider than the card, the table scrolls
- *     sideways; a table may stretch past them to fill its card (loads does);
+ *   - a table may treat the widths as proportions and fit its card (loads
+ *     does), scrolling only when the card is too narrow;
  *   - double-clicking a border fits the column to its widest content;
  *   - arrow keys on a focused border move it 16px.
  *
@@ -80,7 +80,7 @@ function contentWidth(th: HTMLTableCellElement): number {
 
 export interface SheetColumnsState {
   widthOf: (key: string) => number;
-  /** Sum of the given columns' widths: the table's minimum width. */
+  /** Sum of the given columns' widths. */
   totalWidth: (keys: string[]) => number;
   startDrag: (key: string, event: React.PointerEvent) => void;
   nudge: (key: string, delta: number) => void;
@@ -165,8 +165,22 @@ export function useSheetColumns({ storageKey, columns }: { storageKey: string; c
   };
 }
 
-/** The draggable right border of a header cell. Its parent `<th>` must be `relative`. */
-export function SheetResizeHandle({ state, columnKey, label }: { state: SheetColumnsState; columnKey: string; label: string }) {
+/**
+ * The draggable right border of a header cell. Its parent `<th>` must be `relative`.
+ * Pass `last` on the final column: the handle normally straddles the border,
+ * and on the last one that 6px overhang made the table scroll sideways forever.
+ */
+export function SheetResizeHandle({
+  state,
+  columnKey,
+  label,
+  last = false,
+}: {
+  state: SheetColumnsState;
+  columnKey: string;
+  label: string;
+  last?: boolean;
+}) {
   return (
     <span
       role="separator"
@@ -186,7 +200,10 @@ export function SheetResizeHandle({ state, columnKey, label }: { state: SheetCol
           state.nudge(columnKey, event.key === "ArrowRight" ? 16 : -16);
         }
       }}
-      className="group/resize absolute inset-y-0 -right-1.5 z-10 w-3 cursor-col-resize touch-none select-none focus-visible:outline-none"
+      className={cn(
+        "group/resize absolute inset-y-0 z-10 cursor-col-resize touch-none select-none focus-visible:outline-none",
+        last ? "right-0 w-1.5" : "-right-1.5 w-3",
+      )}
     >
       <span
         aria-hidden
