@@ -76,6 +76,8 @@ export function PeriodControls({ period, className }: PeriodControlsProps) {
   const push = useCallback(
     (next: { month?: string; period?: PeriodKey; from?: string; to?: string }) => {
       const params = new URLSearchParams(searchParams.toString());
+      // A new period takes the days-worked calendar back with it.
+      params.delete("days");
       if (next.month) params.set("month", next.month);
       if (next.period) params.set("period", next.period);
       if (next.period && next.period !== "custom") {

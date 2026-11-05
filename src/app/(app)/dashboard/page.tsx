@@ -93,7 +93,7 @@ import {
   truckFromSearchParams,
   type SearchParams,
 } from "@/lib/period-params";
-import { comparisonPeriod, defaultEntryDate, todayISO } from "@/lib/periods";
+import { comparisonPeriod, defaultEntryDate, resolvePeriod, shiftMonth, todayISO } from "@/lib/periods";
 import { roleCan } from "@/lib/roles";
 import { cn } from "@/lib/utils";
 import { getWebDictionary } from "@/lib/i18n/dictionaries";
@@ -261,10 +261,23 @@ export default async function DashboardPage({
   });
 
   const buckets = periodBuckets(loads, expenses, period);
-  const daysWorked = workedDays(loads, period, today);
+  // The days-worked calendar can be paged month by month on its own
+  // (?days=YYYY-MM); without it, it follows the dashboard period.
+  const daysParam = typeof params.days === "string" && /^\d{4}-\d{2}$/.test(params.days) ? params.days : null;
+  const daysRange = daysParam ? resolvePeriod(daysParam, "full", { today }) : period;
+  const daysWorked = workedDays(loads, daysRange, today);
+  const daysLoads = daysParam
+    ? withMetricsAll(loadsInPeriod(loads, daysRange), ratingThresholds, expenses, buildLoadEstimator(dataset, today))
+    : periodLoads;
   // Profit after trip costs and driver pay, as the load page's per-day view counts it.
-  const workedDaysProfit = roundMoney(periodLoads.reduce((total, load) => total + load.metrics.tripProfit - driverPayForLoad(load, drivers), 0));
+  const workedDaysProfit = roundMoney(daysLoads.reduce((total, load) => total + load.metrics.tripProfit - driverPayForLoad(load, drivers), 0));
   const query = scopeQuery(period, truckId);
+  const daysHref = (month: string) => `/dashboard?${query}&days=${month}`;
+  const daysNav = {
+    label: formatLocalePeriod(daysRange, locale),
+    previousHref: daysHref(shiftMonth(daysRange.start.slice(0, 7), -1)),
+    nextHref: daysHref(shiftMonth(daysRange.end.slice(0, 7), 1)),
+  };
   const brokerNames = savedBrokerNames(loads, dataset.brokers);
   const hasLedgerHistory = allLoads.length > 0 || allExpenses.length > 0;
 
@@ -450,8 +463,8 @@ export default async function DashboardPage({
         </Section>
 
         {/* ---- Days worked ------------------------------------------------- */}
-        <Section title={copy.daysWorkedTitle} description={periodDisplayLabel}>
-          <WorkedDaysCard report={daysWorked} profit={workedDaysProfit} />
+        <Section title={copy.daysWorkedTitle} description={daysNav.label}>
+          <WorkedDaysCard report={daysWorked} profit={workedDaysProfit} nav={daysNav} />
         </Section>
 
         {/* ---- Revenue and expenses ---------------------------------------- */}

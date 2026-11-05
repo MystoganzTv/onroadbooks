@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarDays } from "lucide-react";
+import Link from "next/link";
+import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MiniStat } from "@/components/dashboard/mini-stat";
@@ -38,6 +39,8 @@ interface WorkedDaysCardProps {
    * profit, not gross.
    */
   profit: number;
+  /** Month paging for the calendar; links keep the rest of the dashboard as is. */
+  nav?: { label: string; previousHref: string; nextHref: string };
   className?: string;
 }
 
@@ -48,7 +51,7 @@ interface WorkedDaysCardProps {
  * delivery. Days that are over with nothing on them are the days off; today
  * and later are never called off, because they are not over.
  */
-export function WorkedDaysCard({ report, profit, className }: WorkedDaysCardProps) {
+export function WorkedDaysCard({ report, profit, nav, className }: WorkedDaysCardProps) {
   const { dictionary, locale } = useLanguage();
   const copy = dictionary.dashboard;
   const tag = localeTag(locale);
@@ -72,7 +75,16 @@ export function WorkedDaysCard({ report, profit, className }: WorkedDaysCardProp
           <CalendarDays className="size-3.5 text-muted-foreground" />
           <CardTitle>{copy.daysWorkedTitle}</CardTitle>
         </div>
-        <span className="text-2xs text-muted-foreground">{copy.daysWorkedRule}</span>
+        <div className="flex items-center gap-3">
+          <span className="hidden text-2xs text-muted-foreground md:inline">{copy.daysWorkedRule}</span>
+          {nav ? (
+            <div className="flex items-center rounded-md bg-surface-sunken/70">
+              <MonthLink href={nav.previousHref} label={copy.previousMonth} side="left" />
+              <span className="min-w-[7.5rem] px-1 text-center text-xs tabular-nums">{nav.label}</span>
+              <MonthLink href={nav.nextHref} label={copy.nextMonth} side="right" />
+            </div>
+          ) : null}
+        </div>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,28rem)_1fr] lg:items-start">
@@ -116,6 +128,22 @@ export function WorkedDaysCard({ report, profit, className }: WorkedDaysCardProp
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+function MonthLink({ href, label, side }: { href: string; label: string; side: "left" | "right" }) {
+  const Icon = side === "left" ? ChevronLeft : ChevronRight;
+  return (
+    <Link
+      href={href}
+      scroll={false}
+      prefetch={false}
+      aria-label={label}
+      title={label}
+      className="inline-flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Icon className="size-4" />
+    </Link>
   );
 }
 
