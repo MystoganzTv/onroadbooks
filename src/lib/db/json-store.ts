@@ -352,6 +352,7 @@ function migrate(dataset: Dataset): Dataset {
     load.extraLegs ??= [];
     load.claimReason ??= null;
     load.dispatchPaidDate ??= null;
+    load.factoringPaidDate ??= null;
     load.driverId ??= null;
     load.driverPay ??= 0;
     load.jurisdictionMiles = normalizeJurisdictionMiles(load.jurisdictionMiles);
@@ -477,6 +478,7 @@ function loadFromInput(
     extraLegs: input.extraLegs === undefined ? existing?.extraLegs ?? [] : input.extraLegs,
     claimReason: input.claimReason === undefined ? existing?.claimReason ?? null : input.claimReason?.trim() || null,
     dispatchPaidDate: existing?.dispatchPaidDate ?? null,
+    factoringPaidDate: existing?.factoringPaidDate ?? null,
     driverPay: 0,
     costsPosted: input.costsPosted ?? true,
     status: input.status,
@@ -1141,6 +1143,15 @@ export class JsonRepository implements Repository {
         throw new Error("Jurisdiction miles cannot exceed total trip miles.");
       }
       load.jurisdictionMiles = normalized;
+      return load;
+    }, this.businessId);
+  }
+
+  async setLoadFactoringPaid(id: string, paidDate: string | null): Promise<Load> {
+    return mutate((dataset) => {
+      const load = dataset.loads.find((row) => row.id === id);
+      if (!load) throw new Error(`Load ${id} not found`);
+      load.factoringPaidDate = paidDate;
       return load;
     }, this.businessId);
   }

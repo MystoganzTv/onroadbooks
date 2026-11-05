@@ -1504,6 +1504,9 @@ export class DrizzleRepository implements Repository {
           dispatchPaidDate: row.dispatchPaidDate
             ? isoDate(row.dispatchPaidDate)
             : null,
+          factoringPaidDate: row.factoringPaidDate
+            ? isoDate(row.factoringPaidDate)
+            : null,
           driverPay: num(row.driverPay),
           costsPosted: row.costsPosted,
           status: row.status as PaymentStatus,
@@ -1853,6 +1856,23 @@ export class DrizzleRepository implements Repository {
       );
     });
 
+    const dataset = await this.getDataset();
+    return dataset.loads.find((load) => load.id === id)!;
+  }
+
+  async setLoadFactoringPaid(
+    id: string,
+    paidDate: string | null,
+  ): Promise<Load> {
+    const client = await this.clientProvider();
+    const business = await this.business(client);
+    const updated = await client
+      .update(s.load)
+      .set(updateValues(s.load, { factoringPaidDate: paidDate }))
+      .where(and(eq(s.load.id, id), eq(s.load.businessId, business.id)))
+      .returning({ id: s.load.id });
+    if (updated.length === 0)
+      throw new Error("That load does not belong to this workspace.");
     const dataset = await this.getDataset();
     return dataset.loads.find((load) => load.id === id)!;
   }

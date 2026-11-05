@@ -544,6 +544,9 @@ model Load {
   /// The day the dispatch commission was paid to the dispatcher; null while owed.
   /// A record only -- it posts nothing to the ledger.
   dispatchPaidDate DateTime? @db.Date
+  /// The day the factoring company paid this load; null until then.
+  /// A record only -- it posts nothing to the ledger.
+  factoringPaidDate DateTime? @db.Date
   /// Frozen when a driver settlement is paid. The matching ledger expense is
   /// linked through DriverSettlementLine, so load profitability and the P&L
   /// show the same dollars without double-counting them.

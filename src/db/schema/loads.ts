@@ -42,6 +42,7 @@ export const load = pgTable("Load", {
   roundTrip: boolean("roundTrip").notNull().default(false),
   extraLegs: jsonb("extraLegs").notNull().default(sql`'[]'::jsonb`),
   dispatchPaidDate: date("dispatchPaidDate", { mode: "string" }),
+  factoringPaidDate: date("factoringPaidDate", { mode: "string" }),
   driverPay: numeric("driverPay", { precision: 12, scale: 2 }).notNull().default(sql`0`),
   costsPosted: boolean("costsPosted").notNull().default(false),
   status: enums.paymentStatus("status").notNull().default("PENDING"),

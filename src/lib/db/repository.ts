@@ -382,6 +382,8 @@ export interface Repository {
   updateLoadExpense(id: string, amount: number): Promise<Load>;
   /** Marks the dispatch commission paid on a day, or owed again with null. Touches nothing else. */
   setLoadDispatchPaid(id: string, paidDate: string | null): Promise<Load>;
+  /** Marks the load paid by factoring on a day, or not yet with null. Touches nothing else. */
+  setLoadFactoringPaid(id: string, paidDate: string | null): Promise<Load>;
   deleteLoad(id: string): Promise<void>;
 
   createDriver(input: DriverInput): Promise<Driver>;

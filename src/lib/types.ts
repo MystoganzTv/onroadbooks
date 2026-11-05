@@ -241,6 +241,11 @@ export interface Load {
    * ledger (the commission is already there as the load's dispatch cost).
    */
   dispatchPaidDate?: string | null;
+  /**
+   * The day the factoring company paid this load, or null until then. A record
+   * only: like dispatchPaidDate it posts nothing and changes no figure.
+   */
+  factoringPaidDate?: string | null;
   /** Factoring fee on this load's invoice. */
   factoringFee: number;
   otherExpenses: number;

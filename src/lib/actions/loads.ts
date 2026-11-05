@@ -92,3 +92,22 @@ export async function deleteLoadAction(id: string): Promise<ActionResult> {
     return { ok: false, error: error instanceof Error ? error.message : "Could not delete the load." };
   }
 }
+
+/**
+ * Marks one load paid by the factoring company (on the browser's local day, so
+ * the server timezone cannot shift it) or not yet. Records the fact only: the
+ * load's revenue and factoring fee are already on the books.
+ */
+export async function setFactoringPaidAction(loadId: string, paidDate: string | null): Promise<ActionResult> {
+  if (typeof loadId !== "string" || !loadId) return { ok: false, error: "Could not update the load." };
+  if (paidDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(paidDate)) return { ok: false, error: "Could not update the load." };
+  try {
+    const session = await requireWritableSession("manage_loads");
+    await getRepository(session.businessId).setLoadFactoringPaid(loadId, paidDate);
+    revalidatePath("/loads");
+    revalidatePath(`/loads/${loadId}`);
+    return { ok: true, id: loadId };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Could not update the load." };
+  }
+}

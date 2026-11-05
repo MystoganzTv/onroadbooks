@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { EmptyState } from "@/components/shared/empty-state";
+import { FactoringCheck } from "@/components/loads/factoring-check";
 import { useLanguage } from "@/components/shell/language-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,7 +95,8 @@ type SortKey =
   | "expenses"
   | "profit"
   | "profitPerMile"
-  | "rating";
+  | "rating"
+  | "factoring";
 
 /**
  * Detailed-table widths (see sheet-columns.tsx): drag a column's right
@@ -103,7 +105,7 @@ type SortKey =
  */
 const DETAILED_COLUMNS: SheetColumn[] = [
   // Defaults add up to ~1,080px so the table fits a laptop card untouched.
-  { key: "date", width: 200, minWidth: 120 },
+  { key: "date", width: 176, minWidth: 120 },
   { key: "broker", width: 96, minWidth: 48 },
   { key: "loadedMiles", width: 64, minWidth: 40 },
   { key: "deadheadMiles", width: 52, minWidth: 40 },
@@ -115,6 +117,7 @@ const DETAILED_COLUMNS: SheetColumn[] = [
   { key: "profit", width: 104, minWidth: 48 },
   { key: "profitPerMile", width: 72, minWidth: 40 },
   { key: "rating", width: 96, minWidth: 48 },
+  { key: "factoring", width: 72, minWidth: 48 },
 ];
 
 interface Column {
@@ -150,6 +153,8 @@ function valueFor(load: LoadWithMetrics, key: SortKey): string | number {
       return load.metrics.profitPerMile;
     case "rating":
       return RATING_ORDER[load.metrics.rating];
+    case "factoring":
+      return load.factoringPaidDate ? 1 : 0;
     default:
       return 0;
   }
@@ -198,6 +203,7 @@ export function LoadsTable({
     { key: "profit", label: copy.contributionProfit, numeric: true },
     { key: "profitPerMile", label: copy.contributionPerMile, numeric: true },
     { key: "rating", label: copy.rating },
+    { key: "factoring", label: copy.factoring },
   ];
   // Only worth a line on the row once there is more than one unit it could
   // have been.
@@ -285,6 +291,13 @@ export function LoadsTable({
         }),
         { loaded: 0, deadhead: 0, total: 0, rate: 0, expenses: 0, profit: 0 },
       ),
+    [filtered],
+  );
+  const factoringTotals = React.useMemo(
+    () => ({
+      uses: filtered.filter((load) => load.factoringFee > 0 || load.factoringPaidDate).length,
+      paid: filtered.filter((load) => load.factoringPaidDate).length,
+    }),
     [filtered],
   );
 
@@ -627,6 +640,15 @@ export function LoadsTable({
                       <RatingBadge rating={load.metrics.rating} />
                     </TableCell>
                   ) : null}
+                  {shows("factoring") ? (
+                    <TableCell className="text-center">
+                      <FactoringCheck
+                        loadId={load.id}
+                        paidDate={load.factoringPaidDate ?? null}
+                        usesFactoring={load.factoringFee > 0}
+                      />
+                    </TableCell>
+                  ) : null}
                 </TableRow>
               ))}
             </TableBody>
@@ -679,6 +701,11 @@ export function LoadsTable({
                 ) : null}
                 {shows("rating") ? (
                   <TableCell />
+                ) : null}
+                {shows("factoring") ? (
+                  <TableCell className="text-center text-2xs tnum text-muted-foreground">
+                    {factoringTotals.uses > 0 ? `${factoringTotals.paid}/${factoringTotals.uses}` : null}
+                  </TableCell>
                 ) : null}
               </TableRow>
             </TableFooter>

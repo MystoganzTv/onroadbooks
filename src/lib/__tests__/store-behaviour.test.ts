@@ -685,6 +685,28 @@ describe("dispatch commission paid", () => {
   });
 });
 
+describe("paid by factoring", () => {
+  it("marks paid and unpaid again without touching the load's money or ledger, and survives an edit", async () => {
+    const load = await repo.createLoad(loadInput({ factoringFee: 66.5, grossRate: 1900 }));
+    assert.equal(load.factoringPaidDate ?? null, null);
+    const before = await repo.getDataset();
+    const ledgerBefore = before.expenses.filter((row) => row.loadId === load.id).map((row) => [row.id, row.amount]);
+
+    const paid = await repo.setLoadFactoringPaid(load.id, "2026-11-04");
+    assert.equal(paid.factoringPaidDate, "2026-11-04");
+    assert.equal(paid.factoringFee, 66.5);
+    assert.equal(paid.grossRate, 1900);
+    const after = await repo.getDataset();
+    assert.deepEqual(after.expenses.filter((row) => row.loadId === load.id).map((row) => [row.id, row.amount]), ledgerBefore);
+
+    const edited = await repo.updateLoad(load.id, loadInput({ factoringFee: 70, grossRate: 1900 }));
+    assert.equal(edited.factoringPaidDate, "2026-11-04", "editing the load must not clear the payment");
+
+    const unpaid = await repo.setLoadFactoringPaid(load.id, null);
+    assert.equal(unpaid.factoringPaidDate ?? null, null);
+  });
+});
+
 describe("deleting a load", () => {
   it("unlinks its costs instead of deleting them", async () => {
     const load = await repo.createLoad({
