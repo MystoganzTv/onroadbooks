@@ -1,0 +1,828 @@
+diff --git a/.env.example b/.env.example
+index 0d675fb..ab97846 100644
+--- a/.env.example
++++ b/.env.example
+@@ -149,6 +149,8 @@ OPENAI_API_KEY=""
+ ONROAD_AI_ADMIN_TOKEN=""
+ # Local development only: keep the assistant's data in memory instead of Neon.
+ # ONROAD_AI_STORE="memory"
++# In-app chat bubble with the same bot, for platform admins only (testing window).
++# ONROAD_AI_WEBCHAT="true"
+ # Development only: a clearly labelled TEST DATA load board. Ignored in production.
+ # ONROAD_AI_MOCK_LOADBOARD="1"
+ # Per-driver limits and cost estimates (defaults shown).
+diff --git a/docs/onroad-ai.md b/docs/onroad-ai.md
+index 011b090..43df1d1 100644
+--- a/docs/onroad-ai.md
++++ b/docs/onroad-ai.md
+@@ -90,6 +90,25 @@ borrar mis datos
+ Tests: `npm test` (everything, no network) and `npm run test:database` (adds
+ the Drizzle store contract against a disposable PostgreSQL).
+ 
++### Chat bubble inside OnRoad Books
++
++The same bot, in a chat window inside the app — no Meta account, no phone.
++
++1. In `.env.local`: `ONROAD_AI_WEBCHAT=true`, `ONROAD_AI_STORE=memory`
++   (locally) and your email in `PLATFORM_ADMIN_EMAILS`.
++2. Restart `npm run dev`, sign in, and tap the round button at the bottom
++   right of any page.
++
++Everything a WhatsApp driver can do works there: onboarding, pasted loads,
++screenshots and PDF rate cons (with `ANTHROPIC_API_KEY`), the quick-reply
++buttons, history, compare, alerts. Voice notes are WhatsApp-only. The chat is
++`POST /api/onroad-ai/chat` (signed-in session, same origin, platform admins
++only, 404 otherwise); it swaps the WhatsApp client for one that returns the
++replies in the HTTP response. Your web profile is its own driver record
++(`web-<userId>`), separate from any WhatsApp number and from your OnRoad
++Books loads. It is a testing window, not yet a product feature for every
++account.
++
+ To run the webhook itself locally, set `ONROAD_AI_ENABLED=true`,
+ `ONROAD_AI_STORE=memory` and the four `WHATSAPP_*` values in `.env.local`,
+ restart your dev server, and expose it with a tunnel (Meta needs public
+diff --git a/src/app/(app)/layout.tsx b/src/app/(app)/layout.tsx
+index 477fb35..565f0ea 100644
+--- a/src/app/(app)/layout.tsx
++++ b/src/app/(app)/layout.tsx
+@@ -10,6 +10,8 @@ import { hasFleetAccess } from "@/lib/plans";
+ import { FLEET_VISIBLE } from "@/lib/product";
+ import { fleetIftaApplicability } from "@/lib/ifta-eligibility";
+ import { getAppLocale } from "@/lib/i18n-server";
++import { OnroadAiChatWidget } from "@/components/onroad-ai/chat-widget";
++import { webChatEnabledFor } from "@/lib/onroad-ai/webchat";
+ 
+ export default async function AppLayout({ children }: { children: React.ReactNode }) {
+   const [session, locale, viewMode] = await Promise.all([requireSession(), getAppLocale(), getViewMode()]);
+@@ -62,6 +64,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
+         >
+           {children}
+         </AppShell>
++        {webChatEnabledFor(session.email) ? <OnroadAiChatWidget /> : null}
+       </ViewModeProvider>
+     </LanguageProvider>
+   );
+diff --git a/src/app/api/onroad-ai/chat/route.ts b/src/app/api/onroad-ai/chat/route.ts
+new file mode 100644
+index 0000000..9faa48a
+--- /dev/null
++++ b/src/app/api/onroad-ai/chat/route.ts
+@@ -0,0 +1,58 @@
++import { NextResponse } from "next/server";
++
++import { getSession } from "@/lib/auth";
++import { runWebChat, webChatEnabledFor, WEBCHAT_FILE_TYPES, WEBCHAT_MAX_FILE_BYTES } from "@/lib/onroad-ai/webchat";
++import { isSameOriginRequest } from "@/lib/request-origin";
++
++export const runtime = "nodejs";
++export const dynamic = "force-dynamic";
++export const maxDuration = 60;
++
++const noStore = { "Cache-Control": "no-store" };
++
++/**
++ * The in-app chat bubble's only endpoint. Signed-in session + platform admin
++ * + ONROAD_AI_WEBCHAT=true, same-origin only. Accepts multipart form data:
++ *   text      the message (optional when a file or a button reply is sent)
++ *   replyId   id of a quick-reply button the person tapped
++ *   file      one PNG/JPEG/WebP screenshot or PDF rate confirmation, <= 4 MB
++ * Returns the bot's replies in order: [{ text, buttons }].
++ */
++export async function POST(request: Request) {
++  const session = await getSession();
++  if (!session) return NextResponse.json({ error: "Not signed in." }, { status: 401, headers: noStore });
++  if (!webChatEnabledFor(session.email)) return NextResponse.json({ error: "Not found." }, { status: 404, headers: noStore });
++  if (!isSameOriginRequest(request)) return NextResponse.json({ error: "Cross-origin request refused." }, { status: 403, headers: noStore });
++
++  let form: FormData;
++  try {
++    form = await request.formData();
++  } catch {
++    return NextResponse.json({ error: "Bad request." }, { status: 400, headers: noStore });
++  }
++  const rawText = form.get("text");
++  const rawReply = form.get("replyId");
++  const rawFile = form.get("file");
++  const text = typeof rawText === "string" && rawText.trim() ? rawText.trim().slice(0, 4_000) : null;
++  const replyId = typeof rawReply === "string" && /^act:[a-z]+$/.test(rawReply) ? rawReply : null;
++
++  let file: { bytes: Buffer; mimeType: string; name: string | null } | null = null;
++  if (rawFile && typeof rawFile !== "string" && rawFile.size > 0) {
++    if (!WEBCHAT_FILE_TYPES.includes(rawFile.type)) {
++      return NextResponse.json({ error: "Send a PNG, JPEG or WebP screenshot, or a PDF." }, { status: 415, headers: noStore });
++    }
++    if (rawFile.size > WEBCHAT_MAX_FILE_BYTES) {
++      return NextResponse.json({ error: "That file is larger than 4 MB." }, { status: 413, headers: noStore });
++    }
++    file = { bytes: Buffer.from(await rawFile.arrayBuffer()), mimeType: rawFile.type, name: rawFile.name || null };
++  }
++  if (!text && !replyId && !file) return NextResponse.json({ error: "Empty message." }, { status: 400, headers: noStore });
++
++  try {
++    const replies = await runWebChat({ userId: session.userId, displayName: null, text, replyId, file });
++    return NextResponse.json({ replies }, { headers: noStore });
++  } catch (error) {
++    console.error("[onroad-ai] web chat failed", error instanceof Error ? error.message : "unknown");
++    return NextResponse.json({ error: "The assistant could not answer right now. Try again." }, { status: 500, headers: noStore });
++  }
++}
+diff --git a/src/components/onroad-ai/chat-widget.tsx b/src/components/onroad-ai/chat-widget.tsx
+new file mode 100644
+index 0000000..76a31d5
+--- /dev/null
++++ b/src/components/onroad-ai/chat-widget.tsx
+@@ -0,0 +1,333 @@
++"use client";
++
++import * as React from "react";
++import { Bot, Loader2, MessageCircle, Paperclip, RotateCcw, SendHorizontal, X } from "lucide-react";
++
++import { useLanguage } from "@/components/shell/language-provider";
++import { cn } from "@/lib/utils";
++
++/**
++ * Floating OnRoad AI chat. The bot behind it is the WhatsApp bot: every
++ * message goes to /api/onroad-ai/chat, which runs the same router and returns
++ * what the bot would have sent over WhatsApp.
++ */
++
++interface ChatButton {
++  id: string;
++  title: string;
++}
++
++interface ChatMessage {
++  id: string;
++  from: "me" | "bot";
++  text: string;
++  buttons: ChatButton[];
++  fileName?: string;
++  error?: boolean;
++}
++
++const STORAGE_KEY = "onroad-ai-webchat-v1";
++const MAX_FILE_BYTES = 4 * 1024 * 1024;
++const FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
++const MAX_KEPT = 80;
++
++let counter = 0;
++const nextId = () => `${Date.now().toString(36)}-${(counter += 1)}`;
++
++function readStored(): ChatMessage[] {
++  try {
++    const raw = window.sessionStorage.getItem(STORAGE_KEY);
++    const parsed: unknown = raw ? JSON.parse(raw) : [];
++    return Array.isArray(parsed) ? (parsed as ChatMessage[]).slice(-MAX_KEPT) : [];
++  } catch {
++    return [];
++  }
++}
++
++function writeStored(messages: ChatMessage[]) {
++  try {
++    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-MAX_KEPT)));
++  } catch {
++    // Private mode or full storage: the chat still works, it just forgets on reload.
++  }
++}
++
++/** WhatsApp formatting (*bold*, _italic_, ~strike~) rendered as elements, never as HTML. */
++function renderInline(line: string, key: string): React.ReactNode[] {
++  const out: React.ReactNode[] = [];
++  const pattern = /(\*[^*\n]+\*|_[^_\n]+_|~[^~\n]+~)/g;
++  let last = 0;
++  let match: RegExpExecArray | null;
++  let n = 0;
++  while ((match = pattern.exec(line))) {
++    if (match.index > last) out.push(line.slice(last, match.index));
++    const token = match[0];
++    const inner = token.slice(1, -1);
++    const k = `${key}-${n++}`;
++    if (token.startsWith("*")) out.push(<strong key={k} className="font-semibold">{inner}</strong>);
++    else if (token.startsWith("_")) out.push(<em key={k}>{inner}</em>);
++    else out.push(<s key={k}>{inner}</s>);
++    last = match.index + token.length;
++  }
++  if (last < line.length) out.push(line.slice(last));
++  return out;
++}
++
++function FormattedText({ text }: { text: string }) {
++  const lines = text.split("\n");
++  return (
++    <>
++      {lines.map((line, index) => (
++        <React.Fragment key={index}>
++          {renderInline(line, String(index))}
++          {index < lines.length - 1 ? <br /> : null}
++        </React.Fragment>
++      ))}
++    </>
++  );
++}
++
++export function OnroadAiChatWidget() {
++  const { dictionary } = useLanguage();
++  const copy = dictionary.onroadAiChat;
++  const [open, setOpen] = React.useState(false);
++  const [messages, setMessages] = React.useState<ChatMessage[]>([]);
++  const [draft, setDraft] = React.useState("");
++  const [file, setFile] = React.useState<File | null>(null);
++  const [pending, setPending] = React.useState(false);
++  const [notice, setNotice] = React.useState<string | null>(null);
++  const loaded = React.useRef(false);
++  const scroller = React.useRef<HTMLDivElement>(null);
++  const input = React.useRef<HTMLTextAreaElement>(null);
++  const picker = React.useRef<HTMLInputElement>(null);
++
++  React.useEffect(() => {
++    setMessages(readStored());
++    loaded.current = true;
++  }, []);
++
++  React.useEffect(() => {
++    if (loaded.current) writeStored(messages);
++    const node = scroller.current;
++    if (node) node.scrollTop = node.scrollHeight;
++  }, [messages, pending, open]);
++
++  React.useEffect(() => {
++    if (!open) return;
++    input.current?.focus();
++    const onKey = (event: KeyboardEvent) => {
++      if (event.key === "Escape") setOpen(false);
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [open]);
++
++  const send = React.useCallback(
++    async (payload: { text?: string; replyId?: string; file?: File | null }) => {
++      if (pending) return;
++      const text = payload.text?.trim() ?? "";
++      if (!text && !payload.replyId && !payload.file) return;
++      setNotice(null);
++      setMessages((current) => [
++        ...current,
++        { id: nextId(), from: "me", text, buttons: [], fileName: payload.file?.name },
++      ]);
++      setDraft("");
++      setFile(null);
++      setPending(true);
++      try {
++        const form = new FormData();
++        if (text) form.set("text", text);
++        if (payload.replyId) form.set("replyId", payload.replyId);
++        if (payload.file) form.set("file", payload.file);
++        const response = await fetch("/api/onroad-ai/chat", { method: "POST", body: form });
++        const data = (await response.json().catch(() => null)) as
++          | { replies?: { text: string; buttons: ChatButton[] }[]; error?: string }
++          | null;
++        if (!response.ok || !data?.replies) throw new Error(data?.error ?? copy.error);
++        const replies = data.replies;
++        setMessages((current) => [
++          ...current,
++          ...replies.map((reply) => ({ id: nextId(), from: "bot" as const, text: reply.text, buttons: reply.buttons ?? [] })),
++        ]);
++      } catch (error) {
++        setMessages((current) => [
++          ...current,
++          { id: nextId(), from: "bot", text: error instanceof Error && error.message ? error.message : copy.error, buttons: [], error: true },
++        ]);
++      } finally {
++        setPending(false);
++        input.current?.focus();
++      }
++    },
++    [pending, copy.error],
++  );
++
++  function pickFile(event: React.ChangeEvent<HTMLInputElement>) {
++    const chosen = event.target.files?.[0] ?? null;
++    event.target.value = "";
++    if (!chosen) return;
++    if (!FILE_TYPES.includes(chosen.type)) return setNotice(copy.fileType);
++    if (chosen.size > MAX_FILE_BYTES) return setNotice(copy.fileTooLarge);
++    setNotice(null);
++    setFile(chosen);
++  }
++
++  function submit(event?: React.FormEvent) {
++    event?.preventDefault();
++    void send({ text: draft, file });
++  }
++
++  const lastBotIndex = messages.reduce((found, message, index) => (message.from === "bot" ? index : found), -1);
++
++  return (
++    <>
++      {!open ? (
++        <button
++          type="button"
++          onClick={() => setOpen(true)}
++          aria-label={copy.open}
++          title={copy.open}
++          className="fixed bottom-5 right-5 z-40 inline-flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
++        >
++          <MessageCircle className="h-6 w-6" aria-hidden />
++        </button>
++      ) : null}
++
++      {open ? (
++        <section
++          role="dialog"
++          aria-label={copy.title}
++          className="fixed inset-x-0 bottom-0 z-50 flex h-[85dvh] flex-col overflow-hidden rounded-t-xl border border-border bg-card text-card-foreground shadow-2xl sm:inset-x-auto sm:bottom-5 sm:right-5 sm:h-[600px] sm:max-h-[calc(100dvh-2.5rem)] sm:w-[400px] sm:rounded-xl"
++        >
++          <header className="flex items-center gap-3 border-b border-border bg-primary px-4 py-3 text-primary-foreground">
++            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-foreground/15">
++              <Bot className="h-5 w-5" aria-hidden />
++            </span>
++            <div className="min-w-0 flex-1">
++              <p className="text-sm font-semibold leading-tight">{copy.title}</p>
++              <p className="truncate text-xs opacity-80">{copy.subtitle}</p>
++            </div>
++            {messages.length > 0 ? (
++              <button
++                type="button"
++                onClick={() => setMessages([])}
++                aria-label={copy.clear}
++                title={copy.clear}
++                className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-primary-foreground/15"
++              >
++                <RotateCcw className="h-4 w-4" aria-hidden />
++              </button>
++            ) : null}
++            <button
++              type="button"
++              onClick={() => setOpen(false)}
++              aria-label={copy.close}
++              title={copy.close}
++              className="inline-flex h-9 w-9 items-center justify-center rounded-md hover:bg-primary-foreground/15"
++            >
++              <X className="h-5 w-5" aria-hidden />
++            </button>
++          </header>
++
++          <div ref={scroller} className="flex-1 space-y-2 overflow-y-auto bg-muted/40 px-3 py-4" aria-live="polite">
++            {messages.length === 0 ? (
++              <p className="mx-auto mt-6 max-w-[280px] text-center text-sm text-muted-foreground">{copy.empty}</p>
++            ) : null}
++            {messages.map((message, index) => (
++              <div key={message.id} className={cn("flex flex-col", message.from === "me" ? "items-end" : "items-start")}>
++                <div
++                  className={cn(
++                    "max-w-[85%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm leading-relaxed shadow-sm",
++                    message.from === "me"
++                      ? "rounded-br-sm bg-primary text-primary-foreground"
++                      : message.error
++                        ? "rounded-bl-sm border border-destructive/40 bg-card text-destructive"
++                        : "rounded-bl-sm bg-card",
++                  )}
++                >
++                  {message.fileName ? (
++                    <p className={cn("flex items-center gap-1 text-xs", message.text ? "mb-1 opacity-80" : "")}>
++                      <Paperclip className="h-3 w-3" aria-hidden /> {message.fileName}
++                    </p>
++                  ) : null}
++                  {message.from === "me" && !message.text && !message.fileName ? null : <FormattedText text={message.text} />}
++                </div>
++                {message.buttons.length > 0 ? (
++                  <div className="mt-1.5 flex max-w-[85%] flex-wrap gap-1.5">
++                    {message.buttons.map((button) => (
++                      <button
++                        key={button.id}
++                        type="button"
++                        disabled={pending || index !== lastBotIndex}
++                        onClick={() => void send({ text: button.title, replyId: button.id })}
++                        className="rounded-full border border-primary/40 bg-card px-3 py-1.5 text-xs font-medium text-primary transition-colors hover:bg-primary/10 disabled:opacity-50"
++                      >
++                        {button.title}
++                      </button>
++                    ))}
++                  </div>
++                ) : null}
++              </div>
++            ))}
++            {pending ? (
++              <div className="flex items-center gap-2 text-xs text-muted-foreground">
++                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> {copy.thinking}
++              </div>
++            ) : null}
++          </div>
++
++          <form onSubmit={submit} className="border-t border-border bg-card p-2">
++            {notice ? <p className="px-1 pb-1.5 text-xs text-destructive">{notice}</p> : null}
++            {file ? (
++              <div className="mb-1.5 flex items-center gap-2 rounded-md bg-muted px-2 py-1 text-xs">
++                <Paperclip className="h-3 w-3 shrink-0" aria-hidden />
++                <span className="min-w-0 flex-1 truncate">{file.name}</span>
++                <button type="button" onClick={() => setFile(null)} aria-label={copy.removeFile} className="rounded p-0.5 hover:bg-background">
++                  <X className="h-3 w-3" aria-hidden />
++                </button>
++              </div>
++            ) : null}
++            <div className="flex items-end gap-1.5">
++              <input ref={picker} type="file" accept={FILE_TYPES.join(",")} className="hidden" onChange={pickFile} />
++              <button
++                type="button"
++                onClick={() => picker.current?.click()}
++                disabled={pending}
++                aria-label={copy.attach}
++                title={copy.attach}
++                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent disabled:opacity-50"
++              >
++                <Paperclip className="h-5 w-5" aria-hidden />
++              </button>
++              <textarea
++                ref={input}
++                value={draft}
++                onChange={(event) => setDraft(event.target.value)}
++                onKeyDown={(event) => {
++                  if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
++                    event.preventDefault();
++                    submit();
++                  }
++                }}
++                rows={1}
++                maxLength={4000}
++                placeholder={copy.placeholder}
++                className="max-h-32 min-h-10 flex-1 resize-none rounded-md border border-input bg-background px-3 py-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
++              />
++              <button
++                type="submit"
++                disabled={pending || (!draft.trim() && !file)}
++                aria-label={copy.send}
++                title={copy.send}
++                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
++              >
++                {pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <SendHorizontal className="h-4 w-4" aria-hidden />}
++              </button>
++            </div>
++          </form>
++        </section>
++      ) : null}
++    </>
++  );
++}
+diff --git a/src/lib/__tests__/onroad-ai-webchat.test.ts b/src/lib/__tests__/onroad-ai-webchat.test.ts
+new file mode 100644
+index 0000000..95feead
+--- /dev/null
++++ b/src/lib/__tests__/onroad-ai-webchat.test.ts
+@@ -0,0 +1,75 @@
++import assert from "node:assert/strict";
++import { before, describe, it } from "node:test";
++
++import { CaptureClient, runWebChat, webChatEnabledFor, webChatId } from "../onroad-ai/webchat";
++
++/**
++ * The web chat is the WhatsApp bot with a different delivery channel. These
++ * tests drive the real router through runWebChat against the local memory
++ * store (no AI key, so only the deterministic parser runs).
++ */
++
++describe("OnRoad AI web chat", () => {
++  before(() => {
++    process.env.ONROAD_AI_STORE = "memory";
++    delete process.env.ANTHROPIC_API_KEY;
++    delete process.env.OPENAI_API_KEY;
++  });
++
++  it("is off unless switched on, and only for platform admins", () => {
++    const env = { ONROAD_AI_WEBCHAT: "true", PLATFORM_ADMIN_EMAILS: "Boss@Example.com" };
++    assert.equal(webChatEnabledFor("boss@example.com", env), true);
++    assert.equal(webChatEnabledFor("driver@example.com", env), false);
++    assert.equal(webChatEnabledFor(null, env), false);
++    assert.equal(webChatEnabledFor("boss@example.com", { ...env, ONROAD_AI_WEBCHAT: "1" }), false);
++    assert.equal(webChatEnabledFor("boss@example.com", { PLATFORM_ADMIN_EMAILS: "boss@example.com" }), false);
++  });
++
++  it("keeps web identities apart from WhatsApp numbers", () => {
++    assert.equal(webChatId("u1"), "web-u1");
++    assert.doesNotMatch(webChatId("u1"), /^\d+$/);
++  });
++
++  it("captures what the bot would have sent and serves attached media", async () => {
++    const capture = new CaptureClient();
++    await capture.sendText("x", "hello");
++    await capture.sendButtons("x", "pick", [{ id: "act:save", title: "Save" }]);
++    assert.deepEqual(capture.replies, [
++      { text: "hello", buttons: [] },
++      { text: "pick", buttons: [{ id: "act:save", title: "Save" }] },
++    ]);
++    const id = capture.attach(Buffer.from("png"), "image/png");
++    const got = await capture.downloadMedia(id, 10);
++    assert.equal(got.ok, true);
++    assert.deepEqual(await capture.downloadMedia(id, 1), { ok: false, reason: "TOO_LARGE" });
++    assert.deepEqual(await capture.downloadMedia("missing", 10), { ok: false, reason: "NOT_FOUND" });
++  });
++
++  it("runs onboarding and a load analysis through the real router", async () => {
++    const userId = `test-${Date.now()}`;
++    const welcome = await runWebChat({ userId, displayName: null, text: "hola", replyId: null, file: null });
++    assert.ok(welcome.length >= 1);
++    const joined = welcome.map((reply) => reply.text).join("\n");
++    assert.match(joined, /OnRoad AI/);
++
++    await runWebChat({ userId, displayName: null, text: "saltar", replyId: null, file: null });
++    const analysis = await runWebChat({
++      userId,
++      displayName: null,
++      text: "Dallas TX Atlanta GA 780 millas $1650 45 DH",
++      replyId: null,
++      file: null,
++    });
++    const text = analysis.map((reply) => reply.text).join("\n");
++    assert.match(text, /TOMAR|NEGOCIAR|PASAR/);
++    assert.match(text, /\$1,650/);
++
++    // History repeats the per-mile figure the analysis showed, not a re-rounded one.
++    const history = (await runWebChat({ userId, displayName: null, text: "historial", replyId: null, file: null }))
++      .map((reply) => reply.text)
++      .join("\n");
++    const perMile = history.match(/\$1,650 · (\$\d+\.\d\d)/)?.[1];
++    assert.ok(perMile, history);
++    assert.ok(text.includes(perMile), `${perMile} not in analysis`);
++  });
++});
+diff --git a/src/lib/i18n/dictionaries.ts b/src/lib/i18n/dictionaries.ts
+index 7e4038e..86de122 100644
+--- a/src/lib/i18n/dictionaries.ts
++++ b/src/lib/i18n/dictionaries.ts
+@@ -1897,6 +1897,23 @@ const en = {
+     never: "—",
+     noDrivers: "No drivers yet. The first one appears after someone messages the number.",
+   },
++  onroadAiChat: {
++    open: "Open OnRoad AI chat",
++    close: "Close chat",
++    title: "OnRoad AI",
++    subtitle: "Same bot as WhatsApp · test window",
++    empty: "Paste a load, send a rate-con screenshot or PDF, or say hi to set up your truck.",
++    placeholder: "Paste a load or ask something…",
++    send: "Send",
++    attach: "Attach screenshot or PDF",
++    removeFile: "Remove file",
++    thinking: "Thinking…",
++    error: "The assistant could not answer. Try again.",
++    fileTooLarge: "That file is larger than 4 MB.",
++    fileType: "Send a PNG, JPEG or WebP screenshot, or a PDF.",
++    clear: "Clear conversation",
++    you: "You",
++  },
+ } as const;
+ 
+ const es: DictionaryShape<typeof en> = {
+@@ -3781,6 +3798,23 @@ const es: DictionaryShape<typeof en> = {
+     never: "—",
+     noDrivers: "Todavía no hay choferes. El primero aparece cuando alguien le escribe al número.",
+   },
++  onroadAiChat: {
++    open: "Abrir el chat de OnRoad AI",
++    close: "Cerrar el chat",
++    title: "OnRoad AI",
++    subtitle: "El mismo bot de WhatsApp · ventana de prueba",
++    empty: "Pega una carga, manda un screenshot o PDF del rate con, o di hola para configurar tu camión.",
++    placeholder: "Pega una carga o pregunta algo…",
++    send: "Enviar",
++    attach: "Adjuntar screenshot o PDF",
++    removeFile: "Quitar archivo",
++    thinking: "Pensando…",
++    error: "El asistente no pudo responder. Intenta otra vez.",
++    fileTooLarge: "Ese archivo pesa más de 4 MB.",
++    fileType: "Manda un screenshot PNG, JPEG o WebP, o un PDF.",
++    clear: "Borrar la conversación",
++    you: "Tú",
++  },
+ };
+ 
+ export type WebDictionary = DictionaryShape<typeof en>;
+diff --git a/src/lib/onroad-ai/config.ts b/src/lib/onroad-ai/config.ts
+index 02c51c5..56499c3 100644
+--- a/src/lib/onroad-ai/config.ts
++++ b/src/lib/onroad-ai/config.ts
+@@ -20,7 +20,7 @@ import { onroadAiPriceId, stripeBillingPort } from "./stripe-billing";
+ import { DrizzleAssistantStore } from "./store/drizzle";
+ import { MemoryAssistantStore } from "./store/memory";
+ import type { AssistantStore } from "./store/types";
+-import { CloudApiClient } from "./whatsapp/client";
++import { CloudApiClient, type WhatsAppClient } from "./whatsapp/client";
+ 
+ type Env = Record<string, string | undefined>;
+ 
+@@ -85,15 +85,23 @@ export function storeFromEnv(env: Env = process.env): AssistantStore {
+ }
+ 
+ export function createBotDeps(settings: WhatsAppSettings, env: Env = process.env): BotDeps {
+-  const anthropicKey = env.ANTHROPIC_API_KEY?.trim();
+-  const openAiKey = env.OPENAI_API_KEY?.trim();
+-  return {
+-    store: storeFromEnv(env),
+-    whatsapp: new CloudApiClient({
++  return buildDeps(
++    new CloudApiClient({
+       accessToken: settings.accessToken,
+       phoneNumberId: settings.phoneNumberId,
+       graphVersion: settings.graphVersion,
+     }),
++    env,
++  );
++}
++
++/** Same bot, any channel: WhatsApp's Cloud API or the in-app web chat. */
++export function buildDeps(whatsapp: WhatsAppClient, env: Env = process.env): BotDeps {
++  const anthropicKey = env.ANTHROPIC_API_KEY?.trim();
++  const openAiKey = env.OPENAI_API_KEY?.trim();
++  return {
++    store: storeFromEnv(env),
++    whatsapp,
+     interpreter: anthropicKey
+       ? new AnthropicInterpreter({
+           apiKey: anthropicKey,
+diff --git a/src/lib/onroad-ai/monitoring.ts b/src/lib/onroad-ai/monitoring.ts
+index d3e93f7..72e598a 100644
+--- a/src/lib/onroad-ai/monitoring.ts
++++ b/src/lib/onroad-ai/monitoring.ts
+@@ -140,5 +140,6 @@ export async function checkHealth(
+ 
+ /** Last digits only: the operator recognises a driver without the dashboard exposing numbers. */
+ export function maskWaId(waId: string): string {
++  if (waId.startsWith("web-")) return "Web chat";
+   return waId.length <= 4 ? "••••" : `+${waId.slice(0, Math.max(1, waId.length - 10))} ••• ${waId.slice(-4)}`;
+ }
+diff --git a/src/lib/onroad-ai/router.ts b/src/lib/onroad-ai/router.ts
+index 4dc0fcd..2980c5c 100644
+--- a/src/lib/onroad-ai/router.ts
++++ b/src/lib/onroad-ai/router.ts
+@@ -31,7 +31,7 @@ import { brokerMessage } from "./broker-message";
+ import { copyFor, type BotCopy } from "./copy";
+ import { alertLabel, availableProvider, MAX_ALERTS_PER_USER, parseAlertRequest } from "./alerts";
+ import { effectivePlan, limitsFor, type BillingPort, type PlanConfig, type PlanLimits } from "./plans";
+-import { renderAnalysis, renderComparison, renderNegotiation, renderProfile, renderProfileShort, renderShortlist, renderSummary, truckLabel, clampForWhatsApp, WHATSAPP_INTERACTIVE_BODY_LIMIT } from "./format";
++import { contributionPerMileForDisplay, renderAnalysis, renderComparison, renderNegotiation, renderProfile, renderProfileShort, renderShortlist, renderSummary, truckLabel, clampForWhatsApp, WHATSAPP_INTERACTIVE_BODY_LIMIT } from "./format";
+ import { compareLoads, insights, summarize } from "./history";
+ import { emptyFacts, laneLabel, mergeFacts, type CriticalField, type LoadFacts } from "./load-facts";
+ import type { LoadBoardProvider } from "./loadboard/provider";
+@@ -270,7 +270,8 @@ async function evaluate(ctx: Ctx, mode: "new" | "update"): Promise<Reply[]> {
+     grossRate: draft.grossRate,
+     totalMiles: e.totalMiles,
+     contribution: analysis.hasOffer ? e.contributionProfit : null,
+-    contributionPerMile: analysis.hasOffer ? e.contributionProfitPerMile : null,
++    // The figure the driver saw next to the rating, so history never shows $0.90 beside MARGINAL.
++    contributionPerMile: analysis.hasOffer ? contributionPerMileForDisplay(analysis) : null,
+     rating: analysis.hasOffer ? e.score.rating : null,
+     score: analysis.hasOffer ? e.score.score : null,
+     decision: analysis.decision,
+diff --git a/src/lib/onroad-ai/webchat.ts b/src/lib/onroad-ai/webchat.ts
+new file mode 100644
+index 0000000..6b816ec
+--- /dev/null
++++ b/src/lib/onroad-ai/webchat.ts
+@@ -0,0 +1,146 @@
++import "server-only";
++
++/**
++ * IN-APP WEB CHAT
++ * ===============
++ *
++ * The same OnRoad AI bot -- router, onboarding, calculator, history,
++ * alerts -- reached from a chat bubble inside OnRoad Books instead of from
++ * WhatsApp. The only thing swapped is the channel: `CaptureClient` collects
++ * the replies the router would have sent to Meta and hands them back to the
++ * browser in the HTTP response.
++ *
++ * Who sees it: platform admins, and only while ONROAD_AI_WEBCHAT=true. It is
++ * a testing window into the bot, not yet a product surface.
++ *
++ * Identity: the signed-in OnRoad Books user, as `web-<userId>`. A web-chat
++ * profile is its own AssistantUser, separate from any WhatsApp number and
++ * from the OnRoad Books ledger.
++ *
++ * Cost: replies cost nothing to deliver here, so they are counted at $0;
++ * AI reads of screenshots and PDFs are still counted at their real price.
++ */
++
++import { randomUUID } from "node:crypto";
++
++import { isPlatformAdminEmail, platformAdminEmails } from "@/lib/platform-admin";
++
++import { buildDeps } from "./config";
++import { handleInbound } from "./router";
++import type { Button, MediaResult, SendResult, WhatsAppClient } from "./whatsapp/client";
++import type { InboundMessage } from "./whatsapp/payload";
++
++export const WEBCHAT_MAX_FILE_BYTES = 4 * 1024 * 1024;
++export const WEBCHAT_FILE_TYPES = ["image/png", "image/jpeg", "image/webp", "application/pdf"];
++
++export interface WebChatReply {
++  text: string;
++  buttons: Button[];
++}
++
++export function webChatEnabledFor(email: string | null | undefined, env: Record<string, string | undefined> = process.env): boolean {
++  if (env.ONROAD_AI_WEBCHAT !== "true" || !email) return false;
++  return isPlatformAdminEmail(email, platformAdminEmails(env.PLATFORM_ADMIN_EMAILS));
++}
++
++export function webChatId(userId: string): string {
++  return `web-${userId}`;
++}
++
++/** A WhatsApp client that delivers into an array. */
++export class CaptureClient implements WhatsAppClient {
++  readonly replies: WebChatReply[] = [];
++  private readonly media = new Map<string, { bytes: Buffer; mimeType: string }>();
++  private n = 0;
++
++  attach(bytes: Buffer, mimeType: string): string {
++    const id = `webmedia.${randomUUID()}`;
++    this.media.set(id, { bytes, mimeType });
++    return id;
++  }
++
++  private ok(): SendResult {
++    return { ok: true, messageId: `web.out.${randomUUID()}.${++this.n}` };
++  }
++
++  async sendText(_to: string, body: string): Promise<SendResult> {
++    this.replies.push({ text: body, buttons: [] });
++    return this.ok();
++  }
++
++  async sendButtons(_to: string, body: string, buttons: Button[]): Promise<SendResult> {
++    this.replies.push({ text: body, buttons });
++    return this.ok();
++  }
++
++  async sendTemplate(): Promise<SendResult> {
++    // Templates exist for WhatsApp's 24-hour rule; the web chat has none.
++    return this.ok();
++  }
++
++  async markRead(): Promise<void> {}
++
++  async downloadMedia(mediaId: string, maxBytes: number): Promise<MediaResult> {
++    const file = this.media.get(mediaId);
++    if (!file) return { ok: false, reason: "NOT_FOUND" };
++    if (file.bytes.byteLength > maxBytes) return { ok: false, reason: "TOO_LARGE" };
++    return { ok: true, bytes: file.bytes, mimeType: file.mimeType };
++  }
++}
++
++export interface WebChatInput {
++  userId: string;
++  displayName: string | null;
++  text: string | null;
++  replyId: string | null;
++  file: { bytes: Buffer; mimeType: string; name: string | null } | null;
++}
++
++const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
++
++export async function runWebChat(input: WebChatInput): Promise<WebChatReply[]> {
++  const capture = new CaptureClient();
++  const base = buildDeps(capture);
++  // No country gate or new-number cap: the person is already a signed-in admin.
++  const deps = { ...base, access: undefined, limits: { ...base.limits, whatsappCostPerMessageUsd: 0 } };
++  const waId = webChatId(input.userId);
++
++  const now = Math.floor(Date.now() / 1000);
++  let message: InboundMessage = {
++    id: `web.in.${randomUUID()}`,
++    from: waId,
++    phoneNumberId: "webchat",
++    profileName: input.displayName,
++    timestamp: now,
++    kind: "text",
++    text: input.text,
++    media: null,
++    replyId: input.replyId,
++    rawType: "text",
++  };
++  if (input.replyId) message = { ...message, kind: "interactive", rawType: "interactive" };
++  if (input.file) {
++    const id = capture.attach(input.file.bytes, input.file.mimeType);
++    const isPdf = input.file.mimeType === "application/pdf";
++    message = {
++      ...message,
++      kind: isPdf ? "document" : "image",
++      rawType: isPdf ? "document" : "image",
++      media: { id, mimeType: input.file.mimeType, filename: input.file.name, voice: false },
++    };
++  }
++
++  // One message at a time per person, same lease the WhatsApp worker uses.
++  const holder = randomUUID();
++  const deadline = Date.now() + 8_000;
++  while (!(await deps.store.acquireLease(waId, holder, 60_000))) {
++    if (Date.now() > deadline) throw new Error("The assistant is still answering your previous message.");
++    await pause(400);
++  }
++  try {
++    await handleInbound(deps, message);
++  } finally {
++    await deps.store.releaseLease(waId, holder);
++  }
++  return capture.replies;
++}
