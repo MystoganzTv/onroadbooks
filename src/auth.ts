@@ -12,6 +12,7 @@ import {
 } from "@/lib/auth/session";
 import {
   acceptInvitation,
+  GoogleNotLinkedError,
   resolveGoogleIdentity,
 } from "@/lib/auth/identity-store";
 import { usingAuthJs } from "@/lib/auth/provider";
@@ -100,8 +101,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async () => {
             user.name = existing.name;
             user.isNew = existing.isNew;
             user.authVersion = existing.authVersion ?? 0;
-          } catch {
-            return false;
+          } catch (error) {
+            // Say why on the login page instead of a bare AccessDenied. The
+            // log carries the error class only, never the email or subject.
+            console.error("[authjs] Google sign-in refused", {
+              type: error instanceof Error ? error.name : typeof error,
+            });
+            if (error instanceof GoogleNotLinkedError)
+              return "/login?error=google-unlinked";
+            return "/login?error=google";
           }
         }
         return true;

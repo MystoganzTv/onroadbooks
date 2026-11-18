@@ -37,11 +37,13 @@ export default async function LoginPage({
       googleConfigured={googleSignInConfigured()}
       next={destination}
       initialError={
-        error === "google"
-          ? copy.googleFailed
-          : error === "invite"
-            ? copy.inviteInvalid
-            : null
+        error === "invite"
+          ? copy.inviteInvalid
+          : error === "google-unlinked"
+            ? copy.googleUnlinked
+            : error
+              ? copy.googleFailed
+              : null
       }
       initialNotice={account === "deleted" ? copy.accountDeleted : null}
     />

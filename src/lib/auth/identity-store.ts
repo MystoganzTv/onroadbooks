@@ -17,6 +17,13 @@ const googleProfile = z.object({
   email_verified: z.literal(true),
   name: z.string().max(200).optional(),
 });
+/** A Google login whose email belongs to an account Google is not linked to. */
+export class GoogleNotLinkedError extends Error {
+  constructor() {
+    super("Sign in with your existing account. Google is not linked to it.");
+    this.name = "GoogleNotLinkedError";
+  }
+}
 export const invitationCredentials = z.object({
   token: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
   password: setupSchema.shape.password,
@@ -51,9 +58,7 @@ export async function resolveGoogleIdentity(
     if (appUser && !isPendingMemberInvitation(appUser)) {
       // Existing owners are linked by the audited subject import, never email
       // alone. Password accounts require a separately verified linking flow.
-      throw new Error(
-        "Sign in with your existing account. Google is not linked to it.",
-      );
+      throw new GoogleNotLinkedError();
     }
     if (appUser) {
       appUser = await store.markMemberJoined(appUser.id, appUser.businessId);
