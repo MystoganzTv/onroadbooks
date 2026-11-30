@@ -56,3 +56,13 @@ describe("one pickup, several deliveries", () => {
     assert.equal(normalizeExtraLegs([{ ...leg, kind: "OTHER" }])[0].kind, undefined);
   });
 });
+
+describe("miles on a multi-stop load", () => {
+  it("accepts a total with no miles on the extra legs, and no deadhead", async () => {
+    const { loadSchema } = await import("../schemas");
+    const load = multiDrop();
+    const legs = load.extraLegs!.map((leg) => ({ ...leg, miles: 0 }));
+    const parsed = loadSchema.safeParse({ ...load, deadheadMiles: 0, extraLegs: legs });
+    assert.equal(parsed.success, true, parsed.success ? "" : JSON.stringify(parsed.error.issues));
+  });
+});

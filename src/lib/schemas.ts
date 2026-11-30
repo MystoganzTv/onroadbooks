@@ -125,7 +125,7 @@ export const loadSchema = z
           originState: z.string().trim().length(2, "Use the 2-letter state").transform((value) => value.toUpperCase()),
           destinationCity: z.string().trim().min(1, "Enter the city").max(120),
           destinationState: z.string().trim().length(2, "Use the 2-letter state").transform((value) => value.toUpperCase()),
-          miles: z.number({ invalid_type_error: "Enter a number" }).int("Use whole miles").min(1, "Enter this leg's miles").max(10_000),
+          miles: z.number({ invalid_type_error: "Enter a number" }).int("Use whole miles").min(0).max(10_000),
           kind: z.enum(["DROP"]).optional(),
         }),
       )
@@ -142,7 +142,7 @@ export const loadSchema = z
     path: ["extraLegs"],
   })
   .refine((value) => (value.extraLegs ?? []).reduce((total, leg) => total + leg.miles, 0) < value.loadedMiles, {
-    message: "The first leg needs its own miles",
+    message: "The legs' miles add up to the whole total -- leave some for the first leg",
     path: ["loadedMiles"],
   })
   .refine((value) => (value.claimDeduction ?? 0) <= value.grossRate, {

@@ -153,7 +153,8 @@ export default async function LoadDetailPage({
                   <li key={index} className="flex flex-wrap gap-x-2 text-muted-foreground">
                     <span className="font-medium text-foreground">{interpolate(copy.legTitle, { n: index + 1 })}</span>
                     <span>{leg.route}</span>
-                    <span className="tnum">· {formatMiles(leg.miles)}</span>
+                    {/* Miles per leg only when every leg has its own; otherwise only the total is known. */}
+                    {load.extraLegs!.every((row) => row.miles > 0) ? <span className="tnum">· {formatMiles(leg.miles)}</span> : null}
                     <span className="tnum">
                       · {pickup ? formatLocaleDate(pickup, locale, "short") : "—"}
                       {delivery ? ` – ${formatLocaleDate(delivery, locale, "short")}` : ""}

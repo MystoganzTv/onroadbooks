@@ -122,7 +122,7 @@ interface FormState {
   claimDeduction: string;
   claimReason: string;
   detentionPay: string;
-  /** Legs after the first; `loadedMiles` above is the FIRST leg's miles. */
+  /** Legs after the first; `loadedMiles` above is the load's TOTAL. A leg's own miles are optional. */
   extraLegs: LegRow[];
   jurisdictionMiles: JurisdictionRow[];
   notes: string;
@@ -210,7 +210,7 @@ function stateFromLoad(load: Load): FormState {
     commodity: load.commodity ?? "",
     endingOdometer: load.endingOdometer ? String(load.endingOdometer) : "",
     // The form edits each leg's own miles; the stored total is their sum.
-    loadedMiles: String(load.loadedMiles - (load.extraLegs ?? []).reduce((total, leg) => total + leg.miles, 0)),
+    loadedMiles: String(load.loadedMiles),
     deadheadMiles: String(load.deadheadMiles),
     grossRate: String(load.grossRate),
     fuelCost: load.fuelCost ? String(load.fuelCost) : "",
@@ -509,8 +509,8 @@ export function LoadFormDialog({
 
   const showIfta = truckOptions.find((truck) => truck.id === values.truckId)?.iftaReportingEnabled === true;
 
-  const firstLegMiles = toNumber(values.loadedMiles);
-  const loadedMiles = firstLegMiles + values.extraLegs.reduce((total, leg) => total + toNumber(leg.miles), 0);
+  // The total is what the owner types; a leg's own miles only break it down.
+  const loadedMiles = toNumber(values.loadedMiles);
   const deadheadMiles = toNumber(values.deadheadMiles);
   const grossRate = toNumber(values.grossRate);
   const detentionPay = toNumber(values.detentionPay);
@@ -661,6 +661,46 @@ export function LoadFormDialog({
       }
     });
   }
+
+  // Load-level miles: inside leg 1 for a one-leg load, below every leg once there are more.
+  const milesRow = (
+    <div className="grid grid-cols-2 gap-3">
+      <Field
+        label={values.extraLegs.length ? copy.totalLoadedMiles : copy.loadedMiles}
+        htmlFor="load-loaded"
+        required
+        error={errors.loadedMiles}
+      >
+        <Input
+          id="load-loaded"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={values.loadedMiles}
+          onChange={(e) => set("loadedMiles", e.target.value)}
+          aria-invalid={Boolean(errors.loadedMiles)}
+          required
+        />
+      </Field>
+      <Field
+        label={copy.deadheadMiles}
+        htmlFor="load-deadhead"
+        error={errors.deadheadMiles}
+      >
+        <Input
+          id="load-deadhead"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          step={1}
+          value={values.deadheadMiles}
+          onChange={(e) => set("deadheadMiles", e.target.value)}
+          aria-invalid={Boolean(errors.deadheadMiles)}
+        />
+      </Field>
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -860,45 +900,7 @@ export function LoadFormDialog({
                 onStateChange={(value) => set("destinationState", value)}
               />
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                label={copy.loadedMiles}
-                htmlFor="load-loaded"
-                required
-                error={errors.loadedMiles}
-                hint={values.extraLegs.length ? interpolate(copy.legsTotal, { miles: formatMiles(loadedMiles), count: values.extraLegs.length + 1 }) : undefined}
-              >
-                <Input
-                  id="load-loaded"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  value={values.loadedMiles}
-                  onChange={(e) => set("loadedMiles", e.target.value)}
-                  aria-invalid={Boolean(errors.loadedMiles)}
-                  required
-                />
-              </Field>
-              <Field
-                label={copy.deadheadMiles}
-                htmlFor="load-deadhead"
-                required
-                error={errors.deadheadMiles}
-              >
-                <Input
-                  id="load-deadhead"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  value={values.deadheadMiles}
-                  onChange={(e) => set("deadheadMiles", e.target.value)}
-                  aria-invalid={Boolean(errors.deadheadMiles)}
-                  required
-                />
-              </Field>
-            </div>
+            {values.extraLegs.length ? null : milesRow}
             </div>
             {/* More legs under the same PO and rate: the way back, a second drop. */}
             <div className="space-y-3">
@@ -962,8 +964,8 @@ export function LoadFormDialog({
                       </Field>
                     </div>
                     <div className="grid grid-cols-2 gap-3">
-                      <Field label={copy.loadedMiles} htmlFor={`${prefix}-miles`} required>
-                        <Input id={`${prefix}-miles`} type="number" inputMode="numeric" min={1} step={1} required value={leg.miles} onChange={(e) => setLeg({ miles: e.target.value })} />
+                      <Field label={copy.loadedMiles} htmlFor={`${prefix}-miles`}>
+                        <Input id={`${prefix}-miles`} type="number" inputMode="numeric" min={0} step={1} value={leg.miles} onChange={(e) => setLeg({ miles: e.target.value })} />
                       </Field>
                     </div>
                   </fieldset>
@@ -1026,6 +1028,7 @@ export function LoadFormDialog({
                 </div>
               ) : null}
             </div>
+            {values.extraLegs.length ? milesRow : null}
             </FormGroup>
 
             {/* 3. Pay: the rate con, what came on top, and what came off. */}

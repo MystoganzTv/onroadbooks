@@ -79,11 +79,12 @@ describe("extra legs", () => {
     assert.equal(loadRoute(elsewhere), "Glendale, AZ → Chicago, IL → Gary, IN → Glendale, AZ");
   });
 
-  it("validates each leg: miles, dates in order, and the first leg keeps miles of its own", () => {
+  it("validates each leg: dates in order, and the first leg keeps miles of its own (a leg's own miles are optional)", () => {
     const row = glendale();
     const leg = row.extraLegs![0];
     assert.equal(loadSchema.safeParse(row).success, true);
-    assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, miles: 0 }] }).success, false);
+    assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, miles: 0 }] }).success, true);
+    assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, miles: -1 }] }).success, false);
     assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, deliveryDate: "2026-10-01" }] }).success, false);
     assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, miles: 1600 }] }).success, false);
     assert.equal(loadSchema.safeParse({ ...row, extraLegs: [{ ...leg, originState: "Illinois" }] }).success, false);
