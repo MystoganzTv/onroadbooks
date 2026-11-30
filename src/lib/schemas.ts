@@ -126,6 +126,7 @@ export const loadSchema = z
           destinationCity: z.string().trim().min(1, "Enter the city").max(120),
           destinationState: z.string().trim().length(2, "Use the 2-letter state").transform((value) => value.toUpperCase()),
           miles: z.number({ invalid_type_error: "Enter a number" }).int("Use whole miles").min(1, "Enter this leg's miles").max(10_000),
+          kind: z.enum(["DROP"]).optional(),
         }),
       )
       .max(5, "Five extra legs at most")

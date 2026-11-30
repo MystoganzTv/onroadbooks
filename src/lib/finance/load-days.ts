@@ -40,13 +40,13 @@ export interface LoadDays {
   days: LoadDay[];
 }
 
-type LegSpan = { start: string; end: string };
+type LegSpan = { start: string; end: string; drop: boolean };
 
 function spans(load: Pick<Load, "date" | "deliveryDate" | "extraLegs">): LegSpan[] {
-  const span = (start: string, end: string | null | undefined): LegSpan => ({ start, end: end && end >= start ? end : start });
+  const span = (start: string, end: string | null | undefined, drop = false): LegSpan => ({ start, end: end && end >= start ? end : start, drop });
   return [
     span(load.date, load.deliveryDate),
-    ...(load.extraLegs ?? []).filter((leg) => leg.pickupDate).map((leg) => span(leg.pickupDate, leg.deliveryDate)),
+    ...(load.extraLegs ?? []).filter((leg) => leg.pickupDate).map((leg) => span(leg.pickupDate, leg.deliveryDate, leg.kind === "DROP")),
   ];
 }
 
@@ -64,7 +64,12 @@ export function loadDays(load: Pick<Load, "date" | "deliveryDate" | "extraLegs">
     const within = legs.findIndex((leg) => leg.start <= date && date <= leg.end);
     let kind: LoadDayKind;
     let leg: number | null;
-    if (starts >= 0 && ends >= 0) { kind = "HANDOFF"; leg = starts + 1; }
+    // A drop does not pick anything up: the day it "starts" is just a stop on the way.
+    if (starts >= 0 && legs[starts].drop) {
+      kind = ends >= 0 || legs[starts].end === date ? "DELIVERY" : "IN_TRANSIT";
+      leg = legs[starts].end === date ? starts + 1 : ends >= 0 ? ends + 1 : starts + 1;
+    }
+    else if (starts >= 0 && ends >= 0) { kind = "HANDOFF"; leg = starts + 1; }
     else if (starts >= 0) { kind = legs[starts].end === date ? "PICKUP_DELIVERY" : "PICKUP"; leg = starts + 1; }
     else if (ends >= 0) { kind = "DELIVERY"; leg = ends + 1; }
     else if (within >= 0) { kind = "IN_TRANSIT"; leg = within + 1; }

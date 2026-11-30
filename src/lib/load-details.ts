@@ -76,6 +76,25 @@ export function normalizeExtraLegs(value: unknown): LoadLeg[] {
       destinationCity: text("destinationCity"),
       destinationState: text("destinationState").toUpperCase(),
       miles: Number.isFinite(miles) && miles > 0 ? Math.round(miles) : 0,
+      ...(leg.kind === "DROP" ? { kind: "DROP" as const } : {}),
     }];
+  });
+}
+
+type FirstLeg = Pick<Load, "date" | "deliveryDate" | "destinationCity" | "destinationState">;
+
+/**
+ * A drop has no pickup of its own: it leaves from the stop before it, the day
+ * that stop was delivered (or, with no delivery date yet, the day it was
+ * picked up). Recomputed on every save so editing an earlier stop carries on.
+ */
+export function chainDrops(first: FirstLeg, legs: LoadLeg[]): LoadLeg[] {
+  let prev = { city: first.destinationCity, state: first.destinationState, day: first.deliveryDate || first.date };
+  return legs.map((leg) => {
+    const next: LoadLeg = leg.kind === "DROP"
+      ? { ...leg, originCity: prev.city, originState: prev.state, pickupDate: prev.day }
+      : leg;
+    prev = { city: next.destinationCity, state: next.destinationState, day: next.deliveryDate || next.pickupDate };
+    return next;
   });
 }

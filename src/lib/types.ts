@@ -186,6 +186,13 @@ export interface LoadLeg {
   destinationCity: string;
   destinationState: string;
   miles: number;
+  /**
+   * "DROP": another delivery of the freight already on the truck (one pickup,
+   * several deliveries). It starts where the stop before it ended, and its
+   * pickupDate is that stop's delivery day -- there is no new pickup.
+   * Absent: a leg with its own pickup (the way back, a reload).
+   */
+  kind?: "DROP";
 }
 
 export interface Load {

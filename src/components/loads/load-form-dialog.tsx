@@ -57,6 +57,7 @@ import { orderedTrucks } from "@/lib/fleet";
 import { IFTA_JURISDICTIONS } from "@/lib/ifta";
 import type { Driver, EquipmentType, Load, LoadCapacity, Truck } from "@/lib/types";
 import { toNumber } from "@/lib/utils";
+import { chainDrops } from "@/lib/load-details";
 import { LocationFields } from "./location-fields";
 
 const FIELD_LABELS: Record<string, string> = {
@@ -136,6 +137,8 @@ interface LegRow {
   destinationCity: string;
   destinationState: string;
   miles: string;
+  /** "DROP": one more delivery of the same freight -- no pickup, starts at the stop before. */
+  kind?: "DROP";
 }
 
 interface JurisdictionRow {
@@ -228,6 +231,7 @@ function stateFromLoad(load: Load): FormState {
       destinationCity: leg.destinationCity,
       destinationState: leg.destinationState,
       miles: leg.miles ? String(leg.miles) : "",
+      kind: leg.kind,
     })),
     jurisdictionMiles: load.jurisdictionMiles.map((row, index) => ({
       id: `${row.jurisdiction}-${index}`,
@@ -561,15 +565,24 @@ export function LoadFormDialog({
       claimDeduction: toNumber(values.claimDeduction),
       claimReason: values.claimReason.trim() || null,
       detentionPay,
-      extraLegs: values.extraLegs.map((leg) => ({
-        pickupDate: leg.pickupDate,
-        deliveryDate: leg.deliveryDate || null,
-        originCity: leg.originCity.trim(),
-        originState: leg.originState.trim().toUpperCase(),
-        destinationCity: leg.destinationCity.trim(),
-        destinationState: leg.destinationState.trim().toUpperCase(),
-        miles: Math.round(toNumber(leg.miles)),
-      })),
+      extraLegs: chainDrops(
+        {
+          date: values.date,
+          deliveryDate: values.deliveryDate || null,
+          destinationCity: values.destinationCity.trim(),
+          destinationState: values.destinationState.trim().toUpperCase(),
+        },
+        values.extraLegs.map((leg) => ({
+          pickupDate: leg.pickupDate,
+          deliveryDate: leg.deliveryDate || null,
+          originCity: leg.originCity.trim(),
+          originState: leg.originState.trim().toUpperCase(),
+          destinationCity: leg.destinationCity.trim(),
+          destinationState: leg.destinationState.trim().toUpperCase(),
+          miles: Math.round(toNumber(leg.miles)),
+          ...(leg.kind === "DROP" ? { kind: "DROP" as const } : {}),
+        })),
+      ),
       costsPosted: load?.costsPosted ?? true,
       // Preserve legacy metadata. Reporting a load already records its income.
       status: load?.status ?? "PENDING",
@@ -895,10 +908,16 @@ export function LoadFormDialog({
                   ...prev,
                   extraLegs: prev.extraLegs.map((row) => (row.id === leg.id ? { ...row, ...patch } : row)),
                 }));
+                const before = index === 0 ? values : values.extraLegs[index - 1];
+                const drop = leg.kind === "DROP";
+                const from = [before.destinationCity.trim(), before.destinationState.trim().toUpperCase()].filter(Boolean).join(", ");
                 return (
                   <fieldset key={leg.id} className="space-y-3 rounded-md border border-border p-3">
                     <div className="flex items-center justify-between gap-2">
-                      <legend className="text-sm font-semibold">{interpolate(copy.legTitle, { n: index + 2 })}</legend>
+                      <legend className="text-sm font-semibold">
+                        {interpolate(drop ? copy.dropTitle : copy.legTitle, { n: index + 2 })}
+                        {drop && from ? <span className="ml-2 font-normal text-muted-foreground">{interpolate(copy.dropFrom, { place: from })}</span> : null}
+                      </legend>
                       <Button
                         type="button"
                         variant="ghost"
@@ -910,6 +929,13 @@ export function LoadFormDialog({
                         <Trash2 />
                       </Button>
                     </div>
+                    {drop ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      <Field label={copy.deliveryDate} htmlFor={`${prefix}-delivery`}>
+                        <Input id={`${prefix}-delivery`} type="date" min={("deliveryDate" in before && before.deliveryDate) || values.date || undefined} value={leg.deliveryDate} onChange={(e) => setLeg({ deliveryDate: e.target.value })} />
+                      </Field>
+                    </div>
+                    ) : (
                     <div className="grid grid-cols-2 gap-3">
                       <Field label={copy.pickupDate} htmlFor={`${prefix}-pickup`} required>
                         <Input id={`${prefix}-pickup`} type="date" required value={leg.pickupDate} onChange={(e) => setLeg({ pickupDate: e.target.value })} />
@@ -918,15 +944,18 @@ export function LoadFormDialog({
                         <Input id={`${prefix}-delivery`} type="date" min={leg.pickupDate || undefined} value={leg.deliveryDate} onChange={(e) => setLeg({ deliveryDate: e.target.value })} />
                       </Field>
                     </div>
-                    <div className="grid grid-cols-[1fr_4.5rem] gap-3 sm:grid-cols-[1fr_4.5rem_1fr_4.5rem]">
+                    )}
+                    <div className={drop ? "grid grid-cols-[1fr_4.5rem] gap-3" : "grid grid-cols-[1fr_4.5rem] gap-3 sm:grid-cols-[1fr_4.5rem_1fr_4.5rem]"}>
+                      {drop ? null : (<>
                       <Field label={copy.originCity} htmlFor={`${prefix}-origin`} required>
                         <Input id={`${prefix}-origin`} required maxLength={120} value={leg.originCity} onChange={(e) => setLeg({ originCity: e.target.value })} />
                       </Field>
                       <Field label={copy.stateCode} htmlFor={`${prefix}-origin-state`} required>
                         <Input id={`${prefix}-origin-state`} required maxLength={2} className="uppercase" value={leg.originState} onChange={(e) => setLeg({ originState: e.target.value.toUpperCase() })} />
                       </Field>
+                      </>)}
                       <Field label={copy.destinationCity} htmlFor={`${prefix}-destination`} required>
-                        <Input id={`${prefix}-destination`} required maxLength={120} value={leg.destinationCity} onChange={(e) => setLeg({ destinationCity: e.target.value })} />
+                        <Input id={`${prefix}-destination`} required maxLength={120} autoFocus={drop && !leg.destinationCity} value={leg.destinationCity} onChange={(e) => setLeg({ destinationCity: e.target.value })} />
                       </Field>
                       <Field label={copy.stateCode} htmlFor={`${prefix}-destination-state`} required>
                         <Input id={`${prefix}-destination-state`} required maxLength={2} className="uppercase" value={leg.destinationState} onChange={(e) => setLeg({ destinationState: e.target.value.toUpperCase() })} />
@@ -942,7 +971,33 @@ export function LoadFormDialog({
               })}
               {errors.extraLegs ? <p className="text-xs text-neg">{errors.extraLegs}</p> : null}
               {values.extraLegs.length < 5 ? (
-                <div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setValues((prev) => {
+                      const last = prev.extraLegs[prev.extraLegs.length - 1];
+                      // Same freight, next stop: leaves from the last delivery; the city ahead is new.
+                      return {
+                        ...prev,
+                        extraLegs: [...prev.extraLegs, {
+                          id: `leg-${Date.now()}`,
+                          kind: "DROP",
+                          pickupDate: last ? (last.deliveryDate || last.pickupDate) : (prev.deliveryDate || prev.date),
+                          deliveryDate: "",
+                          originCity: last?.destinationCity ?? prev.destinationCity,
+                          originState: last?.destinationState ?? prev.destinationState,
+                          destinationCity: "",
+                          destinationState: "",
+                          miles: "",
+                        }],
+                      };
+                    })}
+                  >
+                    <Plus />
+                    {copy.addDrop}
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
