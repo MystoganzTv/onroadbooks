@@ -18,6 +18,8 @@ import { TeamManager } from "@/components/team/team-manager";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { requireSession } from "@/lib/auth";
+import { signInMethods } from "@/lib/auth/email-change";
+import type { EmailChangeNotice } from "@/components/settings/email-change";
 import { summarizePeriod } from "@/lib/calculations";
 import { getAuthStore, getDataset } from "@/lib/db";
 import { getWebDictionary } from "@/lib/i18n/dictionaries";
@@ -46,10 +48,16 @@ export default async function SettingsPage({
   const role = session.role ?? "VIEWER";
   const owner = role === "OWNER";
   const section = settingsSection(param(params, "section") || undefined);
-  const [dataset, currentUser] = await Promise.all([
+  const [dataset, currentUser, methods] = await Promise.all([
     getDataset(session.businessId),
     getAuthStore().findUserById(session.userId),
+    section === "profile"
+      ? signInMethods(session.userId)
+      : Promise.resolve({ password: false, google: false }),
   ]);
+  const emailNotices: EmailChangeNotice[] = ["changed", "in-use", "same", "expired", "failed", "limited"];
+  const requestedNotice = param(params, "email");
+  const emailNotice = emailNotices.find((notice) => notice === requestedNotice) ?? null;
   const {
     business,
     settings,
@@ -105,6 +113,8 @@ export default async function SettingsPage({
                 email={session.email}
                 role={role}
                 locale={locale}
+                signInMethods={methods}
+                emailNotice={emailNotice}
               />
               {owner ? (
                 <AccountDangerZone operation="delete" email={session.email} locale={locale} />

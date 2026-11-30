@@ -18,6 +18,9 @@ import { HeroMetrics } from "@/components/cockpit/hero-metrics";
 import { InsightsPanel } from "@/components/cockpit/insights-panel";
 import { LanePanel } from "@/components/cockpit/lane-panel";
 import { MoneyFlow } from "@/components/cockpit/money-flow";
+import { MoneyViewSwitch, moneyViewFromSearchParams } from "@/components/cockpit/money-view-switch";
+import { ProfitSplitCard } from "@/components/cockpit/profit-split-card";
+import { calculateProfitSplit } from "@/lib/finance/profit-split";
 import { ReservesPanel } from "@/components/cockpit/reserves-panel";
 import { Section } from "@/components/cockpit/section";
 import { PlanningCard } from "@/components/cockpit/planning-card";
@@ -201,6 +204,25 @@ export default async function DashboardPage({
   );
   const periodExpenses = expensesInPeriod(expenses, period);
   const categories = categoryTotals(periodExpenses.filter(isOperatingExpense), settings);
+  // A second reading of the same money: pay every business bill first, then
+  // share what is left. Owner-only, like Safe to Pay; the current view stays
+  // the default and is untouched.
+  const canSplit = cockpit && ownerPlanning;
+  const moneyView = canSplit ? moneyViewFromSearchParams(params) : "current";
+  const profitSplitLines = settings.profitSplit ?? [];
+  const profitSplit = moneyView === "split"
+    ? calculateProfitSplit({ ...summary, categories, lines: profitSplitLines })
+    : null;
+  const profitSplitCard = profitSplit ? (
+    <ProfitSplitCard
+      split={profitSplit}
+      lines={profitSplitLines}
+      periodLabel={periodDisplayLabel}
+      canEdit={ownerPlanning}
+      copy={dictionary.profitSplit}
+      className="min-w-0"
+    />
+  ) : null;
   const costBasis = calculateTrueCostPerMile(loads, expenses, period, settings, period.label);
   const deadhead = calculateDeadheadCost(summary, costBasis, settings, goals.maxDeadheadPct);
   const goalProgress = calculateGoalProgress(summary, goals, period);
@@ -359,7 +381,10 @@ export default async function DashboardPage({
       <div className="flex flex-wrap items-center gap-2">
         <PeriodControls period={period} />
         <TruckSwitcher trucks={orderedTrucks(trucks)} selectedId={truckId} />
-        <div className="sm:ml-auto"><ViewModeToggle /></div>
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+          {canSplit ? <MoneyViewSwitch params={params} active={moneyView} copy={dictionary.profitSplit} /> : null}
+          <ViewModeToggle />
+        </div>
       </div>
 
 
@@ -369,6 +394,7 @@ export default async function DashboardPage({
       <ModeView simple={
         <>
           <SimpleOverview summary={summary} presentation={moneyPresentation} dictionary={dictionary} showOwnerPlanning={ownerPlanning} />
+          {profitSplitCard}
           <RecentLoads loads={periodLoads.slice(0, 8)} simple />
           <p className="text-xs text-muted-foreground">{dictionary.viewMode.tripProfitHint}</p>
         </>
@@ -397,16 +423,18 @@ export default async function DashboardPage({
           ) : null}
         </Section>
 
-        {/* ---- Money flow -------------------------------------------------- */}
-        <MoneyFlow
-          ownerPay={ownerPay}
-          categories={categories}
-          periodLabel={periodDisplayLabel}
-          showOwnerPlanning={ownerPlanning}
-          locale={locale}
-          copy={copy}
-          className="min-w-0"
-        />
+        {/* ---- Money flow (or the profit-split perspective) -------------- */}
+        {profitSplitCard ?? (
+          <MoneyFlow
+            ownerPay={ownerPay}
+            categories={categories}
+            periodLabel={periodDisplayLabel}
+            showOwnerPlanning={ownerPlanning}
+            locale={locale}
+            copy={copy}
+            className="min-w-0"
+          />
+        )}
 
         {/* ---- Business health -------------------------------------------- */}
         <Section

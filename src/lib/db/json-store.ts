@@ -1,4 +1,5 @@
-import type { Dispatcher } from "../types";
+import type { Dispatcher, ProfitSplitLine } from "../types";
+import { normalizeProfitSplit } from "../finance/profit-split";
 import type { DispatcherInput } from "./repository";
 import { brokerContactsOf, brokerNameKey, clearedLegacyContact, planBrokerMerge, planNameIntoBroker } from "../brokers";
 import { recurringSeriesExpenseIds } from "../recurring-expenses";
@@ -182,6 +183,7 @@ async function seedFresh(): Promise<Dataset> {
       maintenanceWarnDays: 30,
       iftaTaxRates: {},
       fleetOverheadAllocation: "UNALLOCATED",
+      profitSplit: [],
       updatedAt: now,
     },
     goals: defaultGoals(businessId, now),
@@ -323,6 +325,7 @@ function migrate(dataset: Dataset): Dataset {
     maintenanceWarnMiles: dataset.settings?.maintenanceWarnMiles ?? 2000,
     maintenanceWarnDays: dataset.settings?.maintenanceWarnDays ?? 30,
     iftaTaxRates: dataset.settings?.iftaTaxRates ?? {},
+    profitSplit: normalizeProfitSplit(dataset.settings?.profitSplit),
     fleetOverheadAllocation:
       dataset.settings?.fleetOverheadAllocation === "FLEET_MILES"
         ? "FLEET_MILES"
@@ -1038,6 +1041,7 @@ export class JsonAuthStore implements AuthStore {
         maintenanceWarnDays: 30,
         iftaTaxRates: {},
         fleetOverheadAllocation: "UNALLOCATED",
+        profitSplit: [],
         updatedAt: now,
       };
       dataset.goals = defaultGoals(businessId, now);
@@ -2083,6 +2087,9 @@ export class JsonRepository implements Repository {
         maintenanceWarnMiles: input.maintenanceWarnMiles,
         maintenanceWarnDays: input.maintenanceWarnDays,
         iftaTaxRates: input.iftaTaxRates ?? dataset.settings.iftaTaxRates,
+        profitSplit: input.profitSplit
+          ? normalizeProfitSplit(input.profitSplit)
+          : (dataset.settings.profitSplit ?? []),
         fleetOverheadAllocation:
           input.fleetOverheadAllocation ?? dataset.settings.fleetOverheadAllocation ?? "UNALLOCATED",
         updatedAt: new Date().toISOString(),
@@ -2472,5 +2479,25 @@ export async function resetJsonPassword(userId: string, authVersion: number, pas
     user.authVersion = authVersion + 1;
     await persist(data);
     return true;
+  });
+}
+
+/**
+ * JSON development equivalent of the atomic SQL email change. Refuses when the
+ * account changed since the request (authVersion) or the address is taken.
+ * Returns the previous address on success.
+ */
+export async function changeJsonEmail(userId: string, authVersion: number, email: string): Promise<string | null> {
+  return serialise(async () => {
+    const data = await readDataset();
+    const normalized = email.trim().toLowerCase();
+    const user = data.users.find((row) => row.id === userId);
+    if (!user || (user.authVersion ?? 0) !== authVersion) return null;
+    if (data.users.some((row) => row.id !== userId && row.email.toLowerCase() === normalized)) return null;
+    const previousEmail = user.email;
+    user.email = normalized;
+    user.authVersion = authVersion + 1;
+    await persist(data);
+    return previousEmail;
   });
 }

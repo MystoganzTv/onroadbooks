@@ -790,6 +790,24 @@ describe("settings", () => {
       fleetOverheadAllocation: before.fleetOverheadAllocation ?? "UNALLOCATED",
     });
   });
+
+  it("keeps the profit split through a save that does not mention it", async () => {
+    const before = (await repo.getDataset()).settings;
+    assert.deepEqual(before.profitSplit ?? [], [], "an untouched ledger has no split");
+    const lines = [
+      { id: "a", name: "Enrique", kind: "PARTNER" as const, pct: 60 },
+      { id: "b", name: "Truck fund", kind: "FUND" as const, pct: 40 },
+    ];
+    await repo.updateSettings({ ...before, profitSplit: lines });
+    assert.deepEqual((await repo.getDataset()).settings.profitSplit, lines);
+
+    const { profitSplit: _omitted, ...rest } = (await repo.getDataset()).settings;
+    await repo.updateSettings({ ...rest, deadheadWarnPct: rest.deadheadWarnPct });
+    assert.deepEqual((await repo.getDataset()).settings.profitSplit, lines, "an unrelated save keeps it");
+
+    await repo.updateSettings({ ...before, profitSplit: [] });
+    assert.deepEqual((await repo.getDataset()).settings.profitSplit, []);
+  });
 });
 
 describe("SQL accounts and workspace lifecycle", { skip: !SQL_BACKEND }, () => {

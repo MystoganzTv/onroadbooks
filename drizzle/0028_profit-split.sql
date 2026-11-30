@@ -1,0 +1,1 @@
+ALTER TABLE "FinancialSettings" ADD COLUMN "profitSplit" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -13,6 +13,8 @@ import { SESSION_COOKIE } from "@/lib/auth/constants";
 const PUBLIC_PATHS = [
   "/forgot-password",
   "/reset-password",
+  // Opened from the new address, possibly in a browser with no session.
+  "/confirm-email",
   "/login",
   "/setup",
   "/invite/accept",

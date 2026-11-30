@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import type { DatabaseExecutor } from "../../src/lib/db/drizzle-queries";
 import { DrizzleAuthStore } from "../../src/lib/db/drizzle-store";
-import { authIdentity, authInvitation } from "../../src/db/schema";
+import { authIdentity, authInvitation, emailChange } from "../../src/db/schema";
 import {
   createInvitation,
   acceptInvitation,
   resolveGoogleIdentity,
   invitationHash,
+  emailChangeHash,
+  switchGoogleAccount,
 } from "../../src/lib/auth/identity-store";
 import { verifyPassword } from "../../src/lib/auth/session";
 
@@ -172,6 +174,83 @@ export async function authRepositoryContract(db: DatabaseExecutor) {
       db,
     ),
   );
+  // Moving an account to another Google account. A pending "google" change is
+  // what the signed-in owner starts; each refusal must leave it unspent.
+  const pendingSwitch = async (userId: string, authVersion: number, ttl = 60_000) => {
+    const token = randomBytes(32).toString("base64url");
+    const row = {
+      tokenHash: emailChangeHash(token),
+      userId,
+      authVersion,
+      method: "google",
+      newEmail: null,
+      expiresAt: new Date(Date.now() + ttl),
+    };
+    // One pending change per user, replaced like saveEmailChange does.
+    await db.insert(emailChange).values(row).onConflictDoUpdate({ target: emailChange.userId, set: row });
+    return token;
+  };
+  const googleNow = (await store.findUserById(google.id))!;
+  const switchProfile = {
+    sub: `switched-${prefix}`,
+    email: `Switched-${prefix}@Example.test`,
+    email_verified: true,
+    name: "Switched Owner",
+  };
+  await assert.rejects(
+    switchGoogleAccount(await pendingSwitch(google.id, googleNow.authVersion ?? 0, -1000), switchProfile, google.id, db),
+    /expired/,
+  );
+  await assert.rejects(
+    switchGoogleAccount(await pendingSwitch(google.id, (googleNow.authVersion ?? 0) + 7), switchProfile, google.id, db),
+    /expired/,
+    "a change since the request voids the switch",
+  );
+  const refusedToken = await pendingSwitch(google.id, googleNow.authVersion ?? 0);
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, { ...switchProfile, sub: `migrated-${prefix}` }, google.id, db),
+    /in-use/,
+    "a Google account linked to other books is never taken over",
+  );
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, { ...switchProfile, email: owner.email }, google.id, db),
+    /in-use/,
+    "an address that belongs to another account is never taken over",
+  );
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, { ...profile, email: googleNow.email }, google.id, db),
+    /same/,
+  );
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, { ...switchProfile, email_verified: false }, google.id, db),
+  );
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, switchProfile, null, db),
+    /expired/,
+    "the browser must still be signed in",
+  );
+  await assert.rejects(
+    switchGoogleAccount(refusedToken, switchProfile, owner.id, db),
+    /expired/,
+    "and signed in as the person who started the switch",
+  );
+  assert.equal((await store.findUserById(google.id))?.email, googleNow.email);
+  const switched = await switchGoogleAccount(refusedToken, switchProfile, google.id, db);
+  assert.equal(switched.previousEmail, googleNow.email);
+  assert.equal(switched.user.id, google.id);
+  assert.equal(switched.user.email, `switched-${prefix}@example.test`);
+  assert.equal(switched.user.authVersion, (googleNow.authVersion ?? 0) + 1);
+  assert.equal(switched.user.passwordHash, google.passwordHash);
+  await assert.rejects(switchGoogleAccount(refusedToken, switchProfile, google.id, db), /expired/, "single use");
+  const googleLinks = await db.select().from(authIdentity).where(eq(authIdentity.userId, google.id));
+  assert.deepEqual(googleLinks.map((row) => row.subject), [`switched-${prefix}`]);
+  assert.equal((await resolveGoogleIdentity(switchProfile, db)).id, google.id);
+  // The previous Google account no longer opens these books.
+  const previousGoogle = await resolveGoogleIdentity(profile, db);
+  assert.notEqual(previousGoogle.id, google.id);
+  assert.equal(previousGoogle.isNew, true);
+  await store.deleteAccount(previousGoogle.id, previousGoogle.businessId);
+
   await store.deleteAccount(owner.id, owner.businessId);
   assert.equal(await store.findUserById(member.id), null);
   assert.equal(

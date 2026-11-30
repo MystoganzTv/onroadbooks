@@ -338,6 +338,29 @@ export const fuelSchema = z.object({
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 
+/** The profit-split perspective: who shares what is left after every bill. */
+export const profitSplitSchema = z.object({
+  lines: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
+        name: z.string().trim().min(1, "Name is required").max(40),
+        kind: z.enum(["PARTNER", "FUND", "DRIVER"]),
+        pct: z
+          .number({ invalid_type_error: "Enter a number" })
+          .min(0, "Cannot be negative")
+          .max(100, "Cannot exceed 100%"),
+      }),
+    )
+    .max(12)
+    .refine(
+      (lines) => lines.reduce((total, line) => total + line.pct, 0) <= 100.001,
+      { message: "Shares cannot add up to more than 100%" },
+    ),
+});
+
+export type ProfitSplitFormValues = z.infer<typeof profitSplitSchema>;
+
 export const settingsSchema = z.object({
   businessName: z.string().trim().min(1, "Business name is required").max(120),
   currency: z.string().trim().length(3),

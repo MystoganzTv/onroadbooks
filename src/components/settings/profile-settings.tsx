@@ -7,17 +7,22 @@ import { getWebDictionary } from "@/lib/i18n/dictionaries";
 import type { MemberRole } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { EmailChange, type EmailChangeNotice } from "@/components/settings/email-change";
 
 export function ProfileSettings({
   name,
   email,
   role,
   locale,
+  signInMethods = { password: false, google: false },
+  emailNotice = null,
 }: {
   name: string | null;
   email: string;
   role: MemberRole;
   locale: AppLocale;
+  signInMethods?: { password: boolean; google: boolean };
+  emailNotice?: EmailChangeNotice | null;
 }) {
   const dictionary = getWebDictionary(locale);
   const copy = dictionary.settings;
@@ -54,6 +59,7 @@ export function ProfileSettings({
             value={roleLabels[role]}
           />
         </div>
+        <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
         <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
           <p className="text-xs leading-relaxed text-muted-foreground">
             {copy.profilePreferences}

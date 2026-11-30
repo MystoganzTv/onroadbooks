@@ -190,6 +190,20 @@
       "when": 1793839107088,
       "tag": "0026_factoring-paid",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796067784000,
+      "tag": "0027_email-change",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796076000000,
+      "tag": "0028_profit-split",
+      "breakpoints": true
     }
   ]
 }

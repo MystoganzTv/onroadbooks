@@ -1,4 +1,5 @@
-import type { Dispatcher } from "../types";
+import type { Dispatcher, ProfitSplitLine } from "../types";
+import { normalizeProfitSplit } from "../finance/profit-split";
 import type { DispatcherInput } from "./repository";
 import { brokerContactsOf, brokerNameKey, clearedLegacyContact, planBrokerMerge, planNameIntoBroker } from "../brokers";
 import { recurringSeriesExpenseIds } from "../recurring-expenses";
@@ -1299,6 +1300,9 @@ export class DrizzleRepository implements Repository {
       iftaTaxRates:
         (business.settings?.iftaTaxRates as Record<string, number> | null) ??
         {},
+      profitSplit: normalizeProfitSplit(
+        business.settings?.profitSplit as ProfitSplitLine[] | null,
+      ),
       fleetOverheadAllocation:
         business.settings?.fleetOverheadAllocation === "FLEET_MILES"
           ? "FLEET_MILES"
@@ -3896,6 +3900,7 @@ export class DrizzleRepository implements Repository {
             maintenanceWarnMiles: Math.round(input.maintenanceWarnMiles),
             maintenanceWarnDays: Math.round(input.maintenanceWarnDays),
             iftaTaxRates: input.iftaTaxRates ?? {},
+            profitSplit: normalizeProfitSplit(input.profitSplit),
             fleetOverheadAllocation:
               input.fleetOverheadAllocation ?? "UNALLOCATED",
           }),
@@ -3915,6 +3920,9 @@ export class DrizzleRepository implements Repository {
             maintenanceWarnMiles: Math.round(input.maintenanceWarnMiles),
             maintenanceWarnDays: Math.round(input.maintenanceWarnDays),
             ...(input.iftaTaxRates ? { iftaTaxRates: input.iftaTaxRates } : {}),
+            ...(input.profitSplit
+              ? { profitSplit: normalizeProfitSplit(input.profitSplit) }
+              : {}),
             ...(input.fleetOverheadAllocation
               ? { fleetOverheadAllocation: input.fleetOverheadAllocation }
               : {}),

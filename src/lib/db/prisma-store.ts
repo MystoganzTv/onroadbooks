@@ -1,4 +1,5 @@
-import type { Dispatcher } from "../types";
+import type { Dispatcher, ProfitSplitLine } from "../types";
+import { normalizeProfitSplit } from "../finance/profit-split";
 import type { DispatcherInput } from "./repository";
 import { brokerContactsOf, brokerNameKey, clearedLegacyContact, planBrokerMerge, planNameIntoBroker } from "../brokers";
 import { recurringSeriesExpenseIds } from "../recurring-expenses";
@@ -738,6 +739,15 @@ function truckIdFor(
   return resolveTruckId(business.trucks, requested);
 }
 
+/**
+ * The profitSplit column as Prisma write data. Spread into create/update so the
+ * call still type-checks against a client generated before the column existed
+ * (src/generated is not committed; run `npx prisma generate` to refresh it).
+ */
+function profitSplitData(lines: ProfitSplitLine[]): Record<string, Prisma.InputJsonValue> {
+  return { profitSplit: lines as unknown as Prisma.InputJsonValue };
+}
+
 export class PrismaRepository implements Repository {
   /** Bound to one business; every query filters on it. */
   constructor(private readonly businessId: string) {}
@@ -928,6 +938,13 @@ export class PrismaRepository implements Repository {
       maintenanceWarnDays: business.settings?.maintenanceWarnDays ?? 30,
       iftaTaxRates:
         (business.settings?.iftaTaxRates as Record<string, number> | null) ?? {},
+      // Read through a narrow cast so this compiles against a client generated
+      // before the column existed (src/generated is not committed).
+      profitSplit: normalizeProfitSplit(
+        (business.settings as { profitSplit?: unknown } | null)?.profitSplit as
+          | ProfitSplitLine[]
+          | null,
+      ),
       fleetOverheadAllocation:
         business.settings?.fleetOverheadAllocation === "FLEET_MILES"
           ? "FLEET_MILES"
@@ -2744,6 +2761,7 @@ export class PrismaRepository implements Repository {
         maintenanceWarnDays: Math.round(input.maintenanceWarnDays),
         iftaTaxRates: (input.iftaTaxRates ?? {}) as Prisma.InputJsonValue,
         fleetOverheadAllocation: input.fleetOverheadAllocation ?? "UNALLOCATED",
+        ...profitSplitData(normalizeProfitSplit(input.profitSplit)),
       },
       update: {
         taxReservePct: input.taxReservePct,
@@ -2758,6 +2776,7 @@ export class PrismaRepository implements Repository {
         ...(input.iftaTaxRates
           ? { iftaTaxRates: input.iftaTaxRates as Prisma.InputJsonValue }
           : {}),
+        ...(input.profitSplit ? profitSplitData(normalizeProfitSplit(input.profitSplit)) : {}),
         ...(input.fleetOverheadAllocation
           ? { fleetOverheadAllocation: input.fleetOverheadAllocation }
           : {}),

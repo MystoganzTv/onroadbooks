@@ -17,6 +17,7 @@
  *   How much did I make?               calculations.summarizePeriod
  *   What does a mile actually cost?    cost-per-mile.calculateTrueCostPerMile
  *   How much can I safely take out?    owner-pay.calculateSafeOwnerPay
+ *   After every bill, who gets what?   profit-split.calculateProfitSplit
  *   Was this load worth it?            load-score.calculateLoadScore
  *   Is this load worth taking?         load-calculator.calculateLoadEstimate
  *   What rate should I ask?            load-calculator.calculateTargetRate
@@ -32,6 +33,7 @@
 export * from "./cost-per-mile";
 export * from "./fleet";
 export * from "./owner-pay";
+export * from "./profit-split";
 export * from "./settlement";
 export * from "./load-score";
 export * from "./load-calculator";

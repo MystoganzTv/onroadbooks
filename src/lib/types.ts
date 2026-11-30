@@ -116,7 +116,24 @@ export interface FinancialSettings {
   iftaTaxRates: Record<string, number>;
   /** Explicit owner choice for attributing shared Fleet overhead to units. */
   fleetOverheadAllocation?: "UNALLOCATED" | "FLEET_MILES";
+  /**
+   * The "profit split" perspective: how what is left after every business
+   * payment is shared out. A view only -- it posts nothing and never changes
+   * Safe to Pay. Absent or empty means the owner has not set it up.
+   */
+  profitSplit?: ProfitSplitLine[];
   updatedAt: string;
+}
+
+/** Who a share of the profit goes to. */
+export type ProfitSplitKind = "PARTNER" | "FUND" | "DRIVER";
+
+export interface ProfitSplitLine {
+  id: string;
+  name: string;
+  kind: ProfitSplitKind;
+  /** Percent of the profit left after every business payment, e.g. 40 = 40%. */
+  pct: number;
 }
 
 export interface Truck {

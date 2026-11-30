@@ -16,6 +16,7 @@ export const financialSettings = pgTable("FinancialSettings", {
   maintenanceWarnMiles: integer("maintenanceWarnMiles").notNull().default(2000),
   maintenanceWarnDays: integer("maintenanceWarnDays").notNull().default(30),
   iftaTaxRates: jsonb("iftaTaxRates").notNull().default(sql`'{}'::jsonb`),
+  profitSplit: jsonb("profitSplit").notNull().default(sql`'[]'::jsonb`),
   createdAt: timestamp("createdAt", { precision: 3, mode: "date", withTimezone: false }).notNull().default(sql`CURRENT_TIMESTAMP`),
   updatedAt: timestamp("updatedAt", { precision: 3, mode: "date", withTimezone: false }).notNull().$onUpdateFn(() => new Date()),
 }, (table) => [

@@ -431,6 +431,8 @@ model FinancialSettings {
   maintenanceWarnDays  Int     @default(30)
   /// Quarterly IFTA rates keyed as `YYYY-QN:ST`.
   iftaTaxRates         Json    @default("{}")
+  /// The "profit split" view: [{ id, name, kind, pct }]. A view only; posts nothing.
+  profitSplit          Json    @default("[]")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

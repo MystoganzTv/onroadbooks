@@ -13,8 +13,14 @@ import {
 import {
   acceptInvitation,
   GoogleNotLinkedError,
+  GoogleSwitchRefusedError,
   resolveGoogleIdentity,
 } from "@/lib/auth/identity-store";
+import {
+  completeGoogleSwitch,
+  EMAIL_CHANGE_COOKIE,
+  EMAIL_CHANGE_COOKIE_PATH,
+} from "@/lib/auth/email-change";
 import { usingAuthJs } from "@/lib/auth/provider";
 
 export const { handlers, auth, signIn, signOut } = NextAuth(async () => {
@@ -94,6 +100,31 @@ export const { handlers, auth, signIn, signOut } = NextAuth(async () => {
         if (!usingAuthJs()) return false;
         if (account?.provider === "google") {
           if (process.env.DATA_SOURCE !== "neon") return false;
+          // A signed-in owner who asked to move the account to another Google
+          // account. The cookie only exists for that, and is spent either way.
+          const { cookies } = await import("next/headers");
+          const jar = await cookies();
+          const pendingSwitch = jar.get(EMAIL_CHANGE_COOKIE)?.value;
+          if (pendingSwitch) {
+            jar.set(EMAIL_CHANGE_COOKIE, "", { path: EMAIL_CHANGE_COOKIE_PATH, maxAge: 0 });
+            try {
+              const { getSession } = await import("@/lib/auth");
+              const signedIn = await getSession();
+              const switched = await completeGoogleSwitch(pendingSwitch, profile, signedIn?.userId ?? null);
+              user.id = switched.id;
+              user.email = switched.email;
+              user.name = switched.name;
+              user.isNew = false;
+              user.authVersion = switched.authVersion ?? 0;
+              return true;
+            } catch (error) {
+              console.error("[authjs] Google account switch refused", {
+                type: error instanceof Error ? error.name : typeof error,
+              });
+              const reason = error instanceof GoogleSwitchRefusedError ? error.reason : "failed";
+              return `/settings?section=profile&email=${reason}`;
+            }
+          }
           try {
             const existing = await resolveGoogleIdentity(profile);
             user.id = existing.id;

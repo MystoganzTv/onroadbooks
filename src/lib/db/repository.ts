@@ -51,6 +51,7 @@ import type {
   PaymentStatus,
   OperatingCostExemptions,
   Truck,
+  ProfitSplitLine,
 } from "../types";
 
 /**
@@ -220,6 +221,8 @@ export interface SettingsInput {
   maintenanceWarnDays: number;
   iftaTaxRates?: Record<string, number>;
   fleetOverheadAllocation?: "UNALLOCATED" | "FLEET_MILES";
+  /** Omitted keeps the stored split, like iftaTaxRates. */
+  profitSplit?: ProfitSplitLine[];
 }
 
 export interface MaintenanceInput {

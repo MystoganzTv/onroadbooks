@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requireWritableSession } from "@/lib/auth";
 import { getRepository } from "@/lib/db";
-import { settingsSchema, truckSchema } from "@/lib/schemas";
+import { profitSplitSchema, settingsSchema, truckSchema } from "@/lib/schemas";
 import { fieldErrorsFrom, type ActionResult } from "./types";
 
 function revalidateAll() {
@@ -41,6 +41,29 @@ export async function updateSettingsAction(values: unknown): Promise<ActionResul
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Could not save settings." };
+  }
+}
+
+/**
+ * Saves the profit-split shares. Only that column changes: every other
+ * setting is passed back as stored, the same way the IFTA rates are saved.
+ */
+export async function updateProfitSplitAction(values: unknown): Promise<ActionResult> {
+  const parsed = profitSplitSchema.safeParse(values);
+  if (!parsed.success) {
+    return { ok: false, error: "Check the highlighted fields.", fieldErrors: fieldErrorsFrom(parsed.error.issues) };
+  }
+
+  try {
+    const repository = getRepository(
+      (await requireWritableSession("manage_owner_finances")).businessId,
+    );
+    const { settings } = await repository.getDataset();
+    await repository.updateSettings({ ...settings, profitSplit: parsed.data.lines });
+    revalidateAll();
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Could not save the profit split." };
   }
 }
 

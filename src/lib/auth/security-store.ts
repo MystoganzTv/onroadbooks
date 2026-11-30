@@ -4,10 +4,12 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { getNeonPool } from "@/db";
 import { dataDirectory } from "@/lib/data-directory";
-import { resetJsonPassword } from "@/lib/db/json-store";
+import { changeJsonEmail, resetJsonPassword } from "@/lib/db/json-store";
 
 type Reset = { userId: string; authVersion: number; expiresAt: number };
-type State = { resets: Record<string, Reset>; limits: Record<string, { attempts: number; resetAt: number }> };
+export type EmailChangeMethod = "link" | "google";
+export type PendingEmailChange = { userId: string; authVersion: number; method: EmailChangeMethod; newEmail: string | null; expiresAt: number };
+type State = { resets: Record<string, Reset>; limits: Record<string, { attempts: number; resetAt: number }>; emailChanges?: Record<string, PendingEmailChange> };
 let legacyPool: Pool | undefined;
 export function securityPool() {
   if (process.env.DATA_SOURCE === "neon") return getNeonPool();
@@ -28,6 +30,8 @@ async function local<T>(work: (state: State) => Promise<T> | T): Promise<T> {
     const now = Date.now();
     for (const [key, value] of Object.entries(state.resets)) if (value.expiresAt <= now) delete state.resets[key];
     for (const [key, value] of Object.entries(state.limits)) if (value.resetAt <= now) delete state.limits[key];
+    state.emailChanges ??= {};
+    for (const [key, value] of Object.entries(state.emailChanges)) if (value.expiresAt <= now) delete state.emailChanges[key];
     const value = await work(state);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(`${file}.tmp`, JSON.stringify(state), { mode: 0o600 });
@@ -78,6 +82,44 @@ export async function consumeReset(hash: string, passwordHash: string): Promise<
     const updated = await client.query(`UPDATE public."User" SET "passwordHash"=$1, "authVersion"="authVersion"+1 WHERE id=$2 AND "authVersion"=$3`, [passwordHash, reset.userId, reset.authVersion]);
     return updated.rowCount === 1;
   });
+}
+/** One pending change per user: saving a new one replaces any older link. */
+export async function saveEmailChange(hash: string, change: PendingEmailChange) {
+  if (!securityPool()) return local(state => {
+    const changes = state.emailChanges ??= {};
+    for (const [key, value] of Object.entries(changes)) if (value.userId === change.userId) delete changes[key];
+    changes[hash] = change;
+  });
+  await securityPool()!.query(`INSERT INTO onroad_auth."EmailChange" ("tokenHash", "userId", "authVersion", method, "newEmail", "expiresAt") VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT ("userId") DO UPDATE SET "tokenHash"=EXCLUDED."tokenHash", "authVersion"=EXCLUDED."authVersion", method=EXCLUDED.method, "newEmail"=EXCLUDED."newEmail", "expiresAt"=EXCLUDED."expiresAt"`, [hash, change.userId, change.authVersion, change.method, change.newEmail, new Date(change.expiresAt)]);
+}
+/**
+ * Spends a link-confirmed change and applies it in one step. Returns the old
+ * and new address, or null when the link is unknown, expired or already used,
+ * the account changed since the request, or the address was taken meanwhile.
+ */
+export async function consumeLinkEmailChange(hash: string): Promise<{ userId: string; previousEmail: string; email: string } | null> {
+  if (!securityPool()) return local(async state => {
+    const change = state.emailChanges?.[hash];
+    if (!change || change.method !== "link" || !change.newEmail) return null;
+    delete state.emailChanges![hash];
+    const previousEmail = await changeJsonEmail(change.userId, change.authVersion, change.newEmail);
+    return previousEmail === null ? null : { userId: change.userId, previousEmail, email: change.newEmail };
+  });
+  try {
+    return await transaction(async client => {
+      const result = await client.query(`DELETE FROM onroad_auth."EmailChange" WHERE "tokenHash"=$1 AND method='link' AND "expiresAt">NOW() RETURNING "userId", "authVersion", "newEmail"`, [hash]);
+      const change = result.rows[0];
+      if (!change?.newEmail) return null;
+      const current = await client.query(`SELECT email FROM public."User" WHERE id=$1 AND "authVersion"=$2 FOR UPDATE`, [change.userId, change.authVersion]);
+      if (!current.rows[0]) return null;
+      const updated = await client.query(`UPDATE public."User" SET email=$1, "authVersion"="authVersion"+1, "updatedAt"=CURRENT_TIMESTAMP WHERE id=$2 AND "authVersion"=$3 AND NOT EXISTS (SELECT 1 FROM public."User" other WHERE other.email=$1 AND other.id<>$2)`, [change.newEmail, change.userId, change.authVersion]);
+      return updated.rowCount === 1 ? { userId: change.userId as string, previousEmail: current.rows[0].email as string, email: change.newEmail as string } : null;
+    });
+  } catch (error) {
+    // A concurrent signup took the address between the check and the write.
+    if ((error as { code?: string }).code === "23505") return null;
+    throw error;
+  }
 }
 const locks = new Set<string>();
 export async function withSecurityLock<T>(key: string, work: (client?: PoolClient) => Promise<T>): Promise<T> {
