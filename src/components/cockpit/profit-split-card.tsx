@@ -1,6 +1,6 @@
 import { Users } from "lucide-react";
 
-import { formatMoney, formatPercent } from "@/lib/formatters";
+import { formatMoney, formatNumber, formatPercent } from "@/lib/formatters";
 import type { ProfitSplit } from "@/lib/finance/profit-split";
 import { interpolate, type WebDictionary } from "@/lib/i18n/dictionaries";
 import type { ProfitSplitLine } from "@/lib/types";
@@ -44,10 +44,24 @@ export function ProfitSplitCard({
       <div className="grid lg:grid-cols-2">
         <dl className="border-b border-border lg:border-b-0 lg:border-r">
           <Row label={copy.collected} value={formatMoney(split.collectedRevenue)} />
-          <Row label={copy.businessExpenses} value={`-${formatMoney(split.businessExpenses)}`} tone="neg" />
-          <Row label={copy.debtPayments} value={`-${formatMoney(split.debtService)}`} tone="neg" />
+          <Row label={copy.businessExpenses} value={signed(-split.businessExpenses)} tone={split.businessExpenses > 0 ? "neg" : undefined} />
+          <Row label={copy.debtPayments} value={signed(-split.debtService)} tone={split.debtService > 0 ? "neg" : undefined} />
           {split.driverPayAddedBack > 0 ? (
             <Row label={copy.driverAddBack} value={`+${formatMoney(split.driverPayAddedBack)}`} />
+          ) : null}
+          {split.setAsides.length > 0 ? (
+            <>
+              <Row label={copy.profitAfterPayments} value={formatMoney(split.profitAfterPayments)} strong />
+              {split.setAsides.map((line) => (
+                <Row
+                  key={line.id}
+                  label={line.name}
+                  sub={interpolate(copy.perMileLine, { miles: formatNumber(line.miles), rate: formatMoney(line.perMile) })}
+                  value={signed(-line.amount)}
+                  tone="warn"
+                />
+              ))}
+            </>
           ) : null}
           <div className={cn("border-t-2 px-4 py-4", split.profitToSplit > 0 ? "border-pos/40 bg-pos-soft/40" : "border-info/35 bg-info-soft/30")}>
             <div className="flex items-end justify-between gap-3">
@@ -103,13 +117,21 @@ export function ProfitSplitCard({
   );
 }
 
-function Row({ label, value, tone }: { label: string; value: string; tone?: "neg" }) {
+function Row({ label, sub, value, tone, strong }: { label: string; sub?: string; value: string; tone?: "neg" | "warn"; strong?: boolean }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className={cn("text-base font-semibold tracking-tight tnum", tone === "neg" ? "text-neg" : "text-foreground")}>{value}</dd>
+    <div className={cn("flex items-baseline justify-between gap-3 border-t border-border px-4 py-3 first:border-t-0", strong && "bg-surface-sunken/45")}>
+      <dt className="min-w-0">
+        <span className={cn("block text-xs font-medium", strong ? "text-foreground" : "text-muted-foreground")}>{label}</span>
+        {sub ? <span className="text-2xs text-muted-foreground tnum">{sub}</span> : null}
+      </dt>
+      <dd className={cn("text-base font-semibold tracking-tight tnum", tone === "neg" ? "text-neg" : tone === "warn" ? "text-warn" : "text-foreground")}>{value}</dd>
     </div>
   );
+}
+
+/** "-$268.00", and a plain "$0.00" rather than "-$0.00". */
+function signed(value: number) {
+  return value < 0 ? `-${formatMoney(-value)}` : formatMoney(value);
 }
 
 /** 60 reads "60%", 33.33 reads "33.33%". */

@@ -9,6 +9,7 @@ const base = {
   operatingExpenses: 5_000,
   debtService: 1_000,
   cashAfterDebtService: 4_000,
+  totalMiles: 0,
   categories: [
     { category: "FUEL" as const, amount: 1_700 },
     { category: "DRIVER_PAY" as const, amount: 3_300 },
@@ -75,5 +76,44 @@ describe("profit split", () => {
       { id: "1", name: "Enrique", kind: "PARTNER", pct: 50 },
       { id: "3", name: "Bad kind", kind: "PARTNER", pct: 5 },
     ]);
+  });
+
+  it("takes a per-mile set-aside off the top before the equal split", () => {
+    // The dashboard of 2026-11-30: $726.25 left, 1,340 total miles, $0.20/mi.
+    const split = calculateProfitSplit({
+      ...base,
+      cashAfterDebtService: 726.25,
+      totalMiles: 1_340,
+      lines: [
+        { id: "m", name: "Truck maintenance", kind: "MILE_FUND", pct: 0, perMile: 0.2 },
+        line("Migue", "PARTNER", 50),
+        line("Enrique", "PARTNER", 50),
+      ],
+    });
+    assert.equal(split.profitAfterPayments, 726.25);
+    assert.equal(split.setAsides[0].amount, 268);
+    assert.equal(split.setAsideTotal, 268);
+    assert.equal(split.profitToSplit, 458.25);
+    assert.deepEqual(split.shares.map((s) => s.amount), [229.13, 229.12]);
+    assert.equal(split.shares.length, 2, "a set-aside is not a share");
+  });
+
+  it("reports a shortfall when profit cannot cover the set-asides", () => {
+    const split = calculateProfitSplit({
+      ...base,
+      cashAfterDebtService: 100,
+      totalMiles: 1_000,
+      lines: [{ id: "m", name: "Maint", kind: "MILE_FUND", pct: 0, perMile: 0.2 }, line("Owner", "PARTNER", 100)],
+    });
+    assert.equal(split.setAsideTotal, 200);
+    assert.equal(split.shortfall, 100);
+    assert.equal(split.shares[0].amount, 0);
+  });
+
+  it("normalizes a per-mile set-aside: keeps the rate, zeroes the percent", () => {
+    assert.deepEqual(
+      normalizeProfitSplit([{ id: "m", name: " Maint ", kind: "MILE_FUND", pct: 30, perMile: 0.2 }]),
+      [{ id: "m", name: "Maint", kind: "MILE_FUND", pct: 0, perMile: 0.2 }],
+    );
   });
 });

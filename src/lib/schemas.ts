@@ -345,16 +345,24 @@ export const profitSplitSchema = z.object({
       z.object({
         id: z.string().trim().min(1).max(64),
         name: z.string().trim().min(1, "Name is required").max(40),
-        kind: z.enum(["PARTNER", "FUND", "DRIVER"]),
+        kind: z.enum(["PARTNER", "FUND", "DRIVER", "MILE_FUND"]),
         pct: z
           .number({ invalid_type_error: "Enter a number" })
           .min(0, "Cannot be negative")
           .max(100, "Cannot exceed 100%"),
+        // Dollars per total mile, set-asides (MILE_FUND) only.
+        perMile: z
+          .number({ invalid_type_error: "Enter a number" })
+          .min(0, "Cannot be negative")
+          .max(10, "That looks too large")
+          .optional(),
       }),
     )
     .max(12)
     .refine(
-      (lines) => lines.reduce((total, line) => total + line.pct, 0) <= 100.001,
+      (lines) => lines
+        .filter((line) => line.kind !== "MILE_FUND")
+        .reduce((total, line) => total + line.pct, 0) <= 100.001,
       { message: "Shares cannot add up to more than 100%" },
     ),
 });

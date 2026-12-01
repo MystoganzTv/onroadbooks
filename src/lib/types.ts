@@ -125,15 +125,21 @@ export interface FinancialSettings {
   updatedAt: string;
 }
 
-/** Who a share of the profit goes to. */
-export type ProfitSplitKind = "PARTNER" | "FUND" | "DRIVER";
+/**
+ * Who a share of the profit goes to. MILE_FUND is different: a set-aside at a
+ * rate per total mile (e.g. truck maintenance at $0.20/mi), taken off the top
+ * BEFORE the percentage shares are worked out.
+ */
+export type ProfitSplitKind = "PARTNER" | "FUND" | "DRIVER" | "MILE_FUND";
 
 export interface ProfitSplitLine {
   id: string;
   name: string;
   kind: ProfitSplitKind;
-  /** Percent of the profit left after every business payment, e.g. 40 = 40%. */
+  /** Percent of the profit left to share, e.g. 40 = 40%. 0 on a MILE_FUND. */
   pct: number;
+  /** Dollars per total mile (loaded + deadhead). Only on a MILE_FUND. */
+  perMile?: number;
 }
 
 export interface Truck {
