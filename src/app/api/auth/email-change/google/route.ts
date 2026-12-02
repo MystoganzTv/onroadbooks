@@ -7,7 +7,6 @@ import {
   startGoogleSwitch,
 } from "@/lib/auth/email-change";
 import { sameOriginRequest } from "@/lib/auth/provider";
-import { authLimitResponse } from "@/lib/auth/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -23,13 +22,17 @@ const reply = (body: { url: string } | { error: "failed" | "session" | "limited"
  * redirect after a form submit, so a 303 to accounts.google.com was silently
  * blocked — the button looked dead while each click still spent a rate-limit
  * attempt. The sign-in callback finishes the switch (completeGoogleSwitch in auth.ts).
+ *
+ * No rate limit here on purpose: the caller is already signed in, nothing
+ * changes until they authenticate with Google itself, and each start replaces
+ * the one pending switch per user (EmailChange is keyed by userId), so repeated
+ * clicks cannot pile anything up. The password door (/api/auth/email-change)
+ * keeps its limit: it checks a password and mails arbitrary addresses.
  */
 export async function POST(request: Request) {
   if (!sameOriginRequest(request)) return reply({ error: "failed" }, 403);
   const session = await getSession();
   if (!session) return reply({ error: "session" }, 401);
-  const limited = await authLimitResponse(request, "email-change", session.userId);
-  if (limited) return limited.status === 429 ? reply({ error: "limited" }, 429) : reply({ error: "failed" }, 503);
   try {
     const token = await startGoogleSwitch(session.userId);
     if (!token) return reply({ error: "failed" }, 400);
