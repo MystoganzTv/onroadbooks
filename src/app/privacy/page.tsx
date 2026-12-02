@@ -196,7 +196,7 @@ export default function PrivacyPage() {
         <h2>Contact</h2>
         <p>
           Questions or privacy requests can be sent to{" "}
-          <a href="mailto:enrique.padron853@gmail.com">enrique.padron853@gmail.com</a>.
+          <a href="mailto:enriquespangberg@gmail.com">enriquespangberg@gmail.com</a>.
         </p>
       </section>
     </LegalPage>

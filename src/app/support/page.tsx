@@ -15,7 +15,7 @@ export default function SupportPage() {
     >
       <section id="contact">
         <h2>Contact support / Contactar soporte</h2>
-        <p>Email <a href="mailto:enrique.padron853@gmail.com">enrique.padron853@gmail.com</a> with a description of the issue, the app version and your device model. If you attach a screenshot, hide private financial or customer information first. Never send your password or verification codes.</p>
+        <p>Email <a href="mailto:enriquespangberg@gmail.com">enriquespangberg@gmail.com</a> with a description of the issue, the app version and your device model. If you attach a screenshot, hide private financial or customer information first. Never send your password or verification codes.</p>
         <p>Para recibir ayuda en español, escribe al mismo correo e incluye una descripción del problema, la versión de la app y el modelo del dispositivo. No envíes contraseñas ni códigos de verificación.</p>
       </section>
       <section id="access">

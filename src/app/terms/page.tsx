@@ -101,7 +101,7 @@ export default function TermsPage() {
         <h3>Report abuse</h3>
         <p>
           Report suspected misuse to{" "}
-          <a href="mailto:enrique.padron853@gmail.com">enrique.padron853@gmail.com</a> with enough
+          <a href="mailto:enriquespangberg@gmail.com">enriquespangberg@gmail.com</a> with enough
           detail for us to investigate, without including unnecessary sensitive information.
         </p>
       </section>
@@ -162,7 +162,7 @@ export default function TermsPage() {
         <h3>Billing support</h3>
         <p>
           Include the account email and invoice number, but never send a full card number, to{" "}
-          <a href="mailto:enrique.padron853@gmail.com">enrique.padron853@gmail.com</a>.
+          <a href="mailto:enriquespangberg@gmail.com">enriquespangberg@gmail.com</a>.
         </p>
       </section>
 
@@ -232,7 +232,7 @@ export default function TermsPage() {
           We may update these terms and will revise the date above when we do. If a change is
           material, we will provide reasonable notice through the service or by email. Continued
           use after an update takes effect means you accept the revised terms. Questions can be
-          sent to <a href="mailto:enrique.padron853@gmail.com">enrique.padron853@gmail.com</a>.
+          sent to <a href="mailto:enriquespangberg@gmail.com">enriquespangberg@gmail.com</a>.
         </p>
       </section>
     </LegalPage>

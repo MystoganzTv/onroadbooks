@@ -94,7 +94,7 @@ export function LegalPage({
             </div>
             <p className="mt-7 border-t border-white/[0.08] pt-5 text-xs leading-5 text-mkt-faint">
               Questions? Email{" "}
-              <a className="text-mkt-blue hover:text-white" href="mailto:enrique.padron853@gmail.com">
+              <a className="text-mkt-blue hover:text-white" href="mailto:enriquespangberg@gmail.com">
                 support
               </a>
               .
