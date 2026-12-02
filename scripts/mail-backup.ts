@@ -51,7 +51,12 @@ async function main(): Promise<void> {
   });
 
   if (!response.ok) {
-    throw new Error(`Resend refused the backup email (${response.status}).`);
+    // Resend's error body names the reason (unverified sender domain, invalid
+    // recipient, attachment too large). It never echoes the API key.
+    const detail = await response.text().catch(() => "");
+    throw new Error(
+      `Resend refused the backup email (${response.status})${detail ? `: ${detail.slice(0, 300)}` : "."}`,
+    );
   }
 
   console.log("Backup mailed:", {
