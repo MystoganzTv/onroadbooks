@@ -8,6 +8,7 @@ import type { MemberRole } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmailChange, type EmailChangeNotice } from "@/components/settings/email-change";
+import { SettingRow } from "@/components/settings/setting-row";
 
 export function ProfileSettings({
   name,
@@ -46,7 +47,7 @@ export function ProfileSettings({
         </span>
       </CardHeader>
       <CardContent className="space-y-4 p-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <ProfileValue
             icon={UserRound}
             label={copy.name}
@@ -59,23 +60,26 @@ export function ProfileSettings({
             value={roleLabels[role]}
           />
         </div>
-        <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
-        <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {copy.profilePreferences}
-          </p>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              await fetch("/api/auth/logout", { method: "POST" });
-              window.location.href = "/login";
-            }}
-          >
-            <LogOut />
-            {copy.signOut}
-          </Button>
+        <div className="divide-y divide-border border-t border-border pt-4">
+          <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
+          <SettingRow
+            title={copy.deviceSessionTitle}
+            description={copy.deviceSessionDescription}
+            action={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  await fetch("/api/auth/logout", { method: "POST" });
+                  window.location.href = "/login";
+                }}
+              >
+                <LogOut />
+                {copy.signOut}
+              </Button>
+            }
+          />
         </div>
       </CardContent>
     </Card>

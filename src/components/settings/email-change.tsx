@@ -7,10 +7,15 @@ import type { AppLocale } from "@/lib/i18n";
 import { getWebDictionary } from "@/lib/i18n/dictionaries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SettingRow } from "@/components/settings/setting-row";
 
 /** Result of a Google switch, carried back to /settings in ?email=. */
 export type EmailChangeNotice = "changed" | "in-use" | "same" | "expired" | "failed" | "limited";
 
+/**
+ * The sign-in rows of My profile: one per way the account signs in. Rendered
+ * inside a divided list, so each piece is a SettingRow with its button on the right.
+ */
 export function EmailChange({
   email,
   methods,
@@ -29,6 +34,8 @@ export function EmailChange({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
+  const [googleBusy, setGoogleBusy] = useState(false);
+  const [googleError, setGoogleError] = useState("");
 
   if (!methods.google && !methods.password) return null;
 
@@ -40,6 +47,32 @@ export function EmailChange({
     failed: copy.emailChangeFailed,
     limited: copy.emailChangeLimited,
   };
+
+  /**
+   * Ask the server to start the switch, then open Google ourselves. A form post
+   * that redirects to Google is blocked by the CSP's form-action 'self'.
+   */
+  async function switchGoogle() {
+    setGoogleError("");
+    setGoogleBusy(true);
+    try {
+      const response = await fetch("/api/auth/email-change/google", { method: "POST" });
+      const body = (await response.json().catch(() => ({}))) as { url?: string };
+      if (response.ok && body.url) {
+        // Stay busy: the page is about to leave for Google.
+        window.location.assign(body.url);
+        return;
+      }
+      if (response.status === 401) {
+        window.location.assign("/login");
+        return;
+      }
+      setGoogleError(response.status === 429 ? copy.emailChangeLimited : copy.emailChangeFailed);
+    } catch {
+      setGoogleError(copy.emailChangeFailed);
+    }
+    setGoogleBusy(false);
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -73,34 +106,46 @@ export function EmailChange({
   }
 
   return (
-    <div className="space-y-3 border-t border-border pt-4">
+    <>
       {notice ? (
-        <p
-          role={notice === "changed" ? "status" : "alert"}
-          className={notice === "changed" ? "text-sm text-foreground" : "text-sm text-destructive"}
-        >
-          {noticeText[notice]}
-        </p>
+        <div className="py-4 first:pt-0">
+          <p
+            role={notice === "changed" ? "status" : "alert"}
+            className={notice === "changed" ? "text-sm text-foreground" : "text-sm text-destructive"}
+          >
+            {noticeText[notice]}
+          </p>
+        </div>
       ) : null}
 
       {methods.google ? (
-        <form
-          method="post"
-          action="/api/auth/email-change/google"
-          className="flex flex-wrap items-center justify-between gap-3"
+        <SettingRow
+          title={copy.googleSignInTitle}
+          description={copy.switchGoogleDescription}
+          action={
+            <Button type="button" variant="outline" size="sm" disabled={googleBusy} onClick={switchGoogle}>
+              <Mail />
+              {googleBusy ? copy.openingGoogle : copy.switchGoogle}
+            </Button>
+          }
         >
-          <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
-            {copy.switchGoogleDescription}
-          </p>
-          <Button type="submit" variant="outline" size="sm">
-            <Mail />
-            {copy.switchGoogle}
-          </Button>
-        </form>
+          {googleError ? <p role="alert" className="text-sm text-destructive">{googleError}</p> : null}
+        </SettingRow>
       ) : null}
 
       {methods.password ? (
-        <>
+        <SettingRow
+          title={copy.passwordSignInTitle}
+          description={copy.changeEmailDescription}
+          action={
+            open ? null : (
+              <Button type="button" variant="outline" size="sm" onClick={() => { setOpen(true); setSentTo(""); }}>
+                <Mail />
+                {copy.changeEmail}
+              </Button>
+            )
+          }
+        >
           {sentTo ? (
             <p role="status" className="text-sm text-foreground">
               {copy.emailLinkSent.replace("{email}", sentTo)}
@@ -140,14 +185,9 @@ export function EmailChange({
                 </Button>
               </div>
             </form>
-          ) : (
-            <Button type="button" variant="outline" size="sm" onClick={() => { setOpen(true); setSentTo(""); }}>
-              <Mail />
-              {copy.changeEmail}
-            </Button>
-          )}
-        </>
+          ) : null}
+        </SettingRow>
       ) : null}
-    </div>
+    </>
   );
 }
