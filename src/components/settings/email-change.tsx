@@ -165,7 +165,7 @@ export function EmailChange({
                 />
               </label>
               <label className="block space-y-1.5 text-sm">
-                <span>{copy.currentPassword}</span>
+                <span>{copy.confirmWithPassword}</span>
                 <Input
                   type="password"
                   autoComplete="current-password"

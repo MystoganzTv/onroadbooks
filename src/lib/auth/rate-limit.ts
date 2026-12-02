@@ -4,7 +4,7 @@ import { isIP } from "node:net";
 import { getAuthSecret } from "./session";
 import { consumeLimit } from "./security-store";
 
-type Action = "login" | "signup" | "reset-request" | "reset-confirm" | "invitation" | "email-change" | "email-change-confirm";
+type Action = "login" | "signup" | "reset-request" | "reset-confirm" | "invitation" | "email-change" | "email-change-confirm" | "password-change";
 const policies: Record<Action, { ip: number; account?: number; window: number }> = {
   login: { ip: 60, account: 10, window: 15 * 60_000 },
   signup: { ip: 10, window: 60 * 60_000 },
@@ -13,6 +13,8 @@ const policies: Record<Action, { ip: number; account?: number; window: number }>
   invitation: { ip: 20, window: 15 * 60_000 },
   "email-change": { ip: 20, account: 5, window: 60 * 60_000 },
   "email-change-confirm": { ip: 20, window: 15 * 60_000 },
+  // Signed-in only and needs the current password: a cap on guessing it, not on normal use.
+  "password-change": { ip: 30, account: 10, window: 15 * 60_000 },
 };
 export class AuthRateLimitError extends Error {
   constructor(public retryAfter: number) { super("Too many attempts. Please try again later."); }

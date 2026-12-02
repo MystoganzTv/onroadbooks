@@ -121,6 +121,23 @@ export async function consumeLinkEmailChange(hash: string): Promise<{ userId: st
     throw error;
   }
 }
+/**
+ * A signed-in user changing their own password. Compare-and-set on
+ * authVersion, so two changes racing cannot both win, and the bump signs out
+ * every other session. Any pending recovery link dies with the old version.
+ */
+export async function changePasswordHash(userId: string, authVersion: number, passwordHash: string): Promise<boolean> {
+  if (!securityPool()) return local(async state => {
+    for (const [key, value] of Object.entries(state.resets)) if (value.userId === userId) delete state.resets[key];
+    return resetJsonPassword(userId, authVersion, passwordHash);
+  });
+  return transaction(async client => {
+    const updated = await client.query(`UPDATE public."User" SET "passwordHash"=$1, "authVersion"="authVersion"+1, "updatedAt"=CURRENT_TIMESTAMP WHERE id=$2 AND "authVersion"=$3`, [passwordHash, userId, authVersion]);
+    if (updated.rowCount !== 1) return false;
+    await client.query(`DELETE FROM onroad_auth."PasswordReset" WHERE "userId"=$1`, [userId]);
+    return true;
+  });
+}
 const locks = new Set<string>();
 export async function withSecurityLock<T>(key: string, work: (client?: PoolClient) => Promise<T>): Promise<T> {
   if (!securityPool()) {

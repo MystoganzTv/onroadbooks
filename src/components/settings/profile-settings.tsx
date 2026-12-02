@@ -8,6 +8,7 @@ import type { MemberRole } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmailChange, type EmailChangeNotice } from "@/components/settings/email-change";
+import { PasswordChange } from "@/components/settings/password-change";
 import { SettingRow } from "@/components/settings/setting-row";
 
 export function ProfileSettings({
@@ -62,6 +63,7 @@ export function ProfileSettings({
         </div>
         <div className="divide-y divide-border border-t border-border pt-4">
           <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
+          {signInMethods.password ? <PasswordChange locale={locale} /> : null}
           <SettingRow
             title={copy.deviceSessionTitle}
             description={copy.deviceSessionDescription}
