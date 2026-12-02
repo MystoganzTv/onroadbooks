@@ -1,15 +1,13 @@
 "use client";
 
-import { LogOut, Mail, ShieldCheck, UserRound } from "lucide-react";
+import { Mail, ShieldCheck, UserRound } from "lucide-react";
 
 import type { AppLocale } from "@/lib/i18n";
 import { getWebDictionary } from "@/lib/i18n/dictionaries";
 import type { MemberRole } from "@/lib/types";
-import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmailChange, type EmailChangeNotice } from "@/components/settings/email-change";
 import { PasswordChange } from "@/components/settings/password-change";
-import { SettingRow } from "@/components/settings/setting-row";
 
 export function ProfileSettings({
   name,
@@ -61,28 +59,12 @@ export function ProfileSettings({
             value={roleLabels[role]}
           />
         </div>
-        <div className="divide-y divide-border border-t border-border pt-4">
-          <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
-          {signInMethods.password ? <PasswordChange locale={locale} /> : null}
-          <SettingRow
-            title={copy.deviceSessionTitle}
-            description={copy.deviceSessionDescription}
-            action={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={async () => {
-                  await fetch("/api/auth/logout", { method: "POST" });
-                  window.location.href = "/login";
-                }}
-              >
-                <LogOut />
-                {copy.signOut}
-              </Button>
-            }
-          />
-        </div>
+        {signInMethods.google || signInMethods.password ? (
+          <div className="divide-y divide-border border-t border-border pt-4">
+            <EmailChange email={email} methods={signInMethods} notice={emailNotice} locale={locale} />
+            {signInMethods.password ? <PasswordChange locale={locale} /> : null}
+          </div>
+        ) : null}
       </CardContent>
     </Card>
   );
